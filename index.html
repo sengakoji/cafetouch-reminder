@@ -707,6 +707,58 @@
             transition: opacity 0.3s ease;
         }
 
+        .custom-sound-controls {
+            margin-top: 10px;
+            padding: 12px;
+            border-radius: 8px;
+            background: var(--color-control-bg);
+            border: 1px solid var(--color-border);
+        }
+
+        .custom-sound-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .custom-sound-btn {
+            padding: 6px 12px;
+            border: 1px solid var(--color-border);
+            border-radius: 6px;
+            background: var(--color-surface);
+            color: var(--color-text);
+            font-size: 13px;
+            cursor: pointer;
+        }
+
+        .custom-sound-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .custom-sound-filename {
+            font-size: 13px;
+            color: var(--color-text-secondary);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            flex: 1;
+            min-width: 120px;
+        }
+
+        .custom-sound-volume-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .custom-sound-volume-row input[type="range"] {
+            flex: 1;
+            cursor: pointer;
+        }
+
         .retroactive-panel input[type="range"] {
             -webkit-appearance: none;
             width: 100%;
@@ -915,6 +967,36 @@
                         </label>
                     </div>
                     <div class="help-text">※OSやブラウザ側の通知設定が優先されます</div>
+
+                    <!-- BETA: CUSTOM SOUND START -->
+                    <div id="customSoundWrapper" style="margin-left: 24px; margin-top: 10px; margin-bottom: 8px;">
+                        <div class="setting-row" style="margin-bottom: 4px;">
+                            <label for="customSoundEnabledInput"
+                                style="cursor: pointer; margin-bottom: 0;">カスタム通知音（ベータ）</label>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="customSoundEnabledInput">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="help-text">※ベータ機能：ブラウザの自動再生制限で再生できない場合は、自動的にOSの標準通知音へ切り替わります</div>
+
+                        <div id="customSoundControls" class="custom-sound-controls" style="display: none;">
+                            <div class="custom-sound-row">
+                                <button type="button" id="customSoundSelectBtn" class="custom-sound-btn">音声ファイルを選択</button>
+                                <input type="file" id="customSoundFileInput" accept="audio/*" style="display: none;">
+                                <span id="customSoundFileName" class="custom-sound-filename">未設定（OS標準通知音を使用）</span>
+                                <button type="button" id="customSoundClearBtn" class="custom-sound-btn" disabled>クリア</button>
+                            </div>
+                            <div class="custom-sound-volume-row">
+                                <label for="customSoundVolumeInput" style="margin: 0; font-size: 13px; white-space: nowrap;">音量</label>
+                                <input type="range" id="customSoundVolumeInput" min="0" max="100" value="100">
+                                <span id="customSoundVolumeValue" style="font-size: 13px; min-width: 38px; text-align: right;">100%</span>
+                                <button type="button" id="customSoundPreviewBtn" class="custom-sound-btn" disabled>▶ 試聴</button>
+                            </div>
+                            <div class="help-text" style="margin-top: 6px;">対応形式：ブラウザで再生可能な音声ファイル（上限 5MB）</div>
+                        </div>
+                    </div>
+                    <!-- BETA: CUSTOM SOUND END -->
                 </div>
 
                 <hr style="border: 0; border-top: 1px solid var(--color-border); margin: 8px 0;">
@@ -1296,6 +1378,7 @@
         </div>
     </div>
 
+    <script src="custom-sound.js"></script>
     <script>
         function closeEnvGuideModal() {
             document.getElementById('envGuideModal').style.display = 'none';
@@ -1320,6 +1403,9 @@
 
         let notifyOnComplete = false;
         let notificationSound = true;
+        let customSoundEnabled = false;
+        let customSoundVolume = 1;
+        let customSoundFileName = '';
         let requireInteraction = false;
         let preventFocusOnNotificationClick = false;
         let showTitleTimer = true;
@@ -1475,6 +1561,11 @@
                 notificationAdvanceSeconds = clampNotificationAdvanceSeconds(settings.notificationAdvanceSeconds);
                 notifyOnComplete = settings.notifyOnComplete || false;
                 notificationSound = settings.notificationSound !== undefined ? settings.notificationSound : true;
+                customSoundEnabled = settings.customSoundEnabled === true;
+                customSoundVolume = (typeof settings.customSoundVolume === 'number' && Number.isFinite(settings.customSoundVolume))
+                    ? Math.min(1, Math.max(0, settings.customSoundVolume))
+                    : 1;
+                customSoundFileName = typeof settings.customSoundFileName === 'string' ? settings.customSoundFileName : '';
                 requireInteraction = settings.requireInteraction !== undefined ? settings.requireInteraction : false;
                 preventFocusOnNotificationClick = settings.preventFocusOnNotificationClick !== undefined ? settings.preventFocusOnNotificationClick : false;
                 showTitleTimer = settings.showTitleTimer !== undefined ? settings.showTitleTimer : true;
@@ -1538,6 +1629,7 @@
             if (themeRadio) themeRadio.checked = true;
 
             toggleFocusSetting();
+            syncCustomSoundUI();
             updateFixedTimesList();
             updateTimerSystem();
             applyPrimaryColor();
@@ -1580,8 +1672,21 @@
                 sleepTimeAutoUpdate = document.getElementById('sleepTimeAutoUpdateInput').checked;
             }
 
+            const customSoundEnabledEl = document.getElementById('customSoundEnabledInput');
+            if (customSoundEnabledEl) {
+                customSoundEnabled = customSoundEnabledEl.checked;
+            }
+            const customSoundVolumeEl = document.getElementById('customSoundVolumeInput');
+            if (customSoundVolumeEl && customSoundVolumeEl.value !== '') {
+                const parsedVolume = Number(customSoundVolumeEl.value) / 100;
+                if (Number.isFinite(parsedVolume)) {
+                    customSoundVolume = Math.min(1, Math.max(0, parsedVolume));
+                }
+            }
+
             const settings = {
                 fixedTimes, cooldownMinutes, actionTimeSeconds, notificationAdvanceSeconds, notifyOnComplete, notificationSound,
+                customSoundEnabled, customSoundVolume, customSoundFileName,
                 requireInteraction, preventFocusOnNotificationClick,
                 showTitleTimer, autoUpdateNext, muteNotifications, themeMode,
                 sleepTimeEnabled, sleepTimeStart, sleepTimeEnd, sleepTimeNotifyOnEnd, sleepTimeAutoUpdate,
@@ -1616,6 +1721,17 @@
             } else {
                 wrapper.classList.add('setting-disabled');
                 input.disabled = true;
+            }
+        }
+
+        function syncCustomSoundUI() {
+            if (window.CustomSoundBeta && typeof window.CustomSoundBeta.syncUI === 'function') {
+                window.CustomSoundBeta.syncUI({
+                    notificationSound,
+                    customSoundEnabled,
+                    customSoundVolume,
+                    customSoundFileName,
+                });
             }
         }
 
@@ -2319,6 +2435,9 @@
         async function resetApp() {
             if (confirm("すべての設定を削除しますか？\n\n※ブラウザ自体の「通知許可」をリセットするには、URL横の鍵アイコンなどから手動で行う必要があります。")) {
                 await unregisterLegacyServiceWorkers();
+                if (window.CustomSoundBeta && typeof window.CustomSoundBeta.deleteDatabase === 'function') {
+                    await window.CustomSoundBeta.deleteDatabase();
+                }
                 localStorage.clear();
                 alert("すべてのデータを削除しました。\n通知権限を完全に戻したい場合は、ブラウザの設定から手動でリセットしてください。");
                 location.reload();
@@ -2390,32 +2509,46 @@
             const preventFocus = document.getElementById('preventFocusOnNotificationClickInput') ? document.getElementById('preventFocusOnNotificationClickInput').checked : false;
             const shouldRequireInteraction = (type === 'remind' && keepNotification);
 
-            const options = {
-                body: body,
-                tag: 'cafe-touch-notification',
-                renotify: true,
-                silent: !notificationSound,
-                requireInteraction: shouldRequireInteraction
+            const dispatchNotification = (silentFlag) => {
+                const options = {
+                    body: body,
+                    tag: 'cafe-touch-notification',
+                    renotify: true,
+                    silent: silentFlag,
+                    requireInteraction: shouldRequireInteraction
+                };
+
+                try {
+                    const n = new Notification(title, options);
+                    n.onclick = (e) => {
+                        e.preventDefault();
+
+                        if (shouldRequireInteraction) {
+                            markCompleted();
+                            if (!preventFocus) window.focus();
+                        } else {
+                            window.focus();
+                        }
+                        n.close();
+                    };
+                } catch (e) {
+                    options.requireInteraction = false;
+                    const n = new Notification(title, options);
+                    n.onclick = (e) => { e.preventDefault(); window.focus(); n.close(); };
+                }
             };
 
-            try {
-                const n = new Notification(title, options);
-                n.onclick = (e) => {
-                    e.preventDefault();
-
-                    if (shouldRequireInteraction) {
-                        markCompleted();
-                        if (!preventFocus) window.focus();
-                    } else {
-                        window.focus();
-                    }
-                    n.close();
-                };
-            } catch (e) {
-                options.requireInteraction = false;
-                const n = new Notification(title, options);
-                n.onclick = (e) => { e.preventDefault(); window.focus(); n.close(); };
+            if (notificationSound && customSoundEnabled && window.CustomSoundBeta && typeof window.CustomSoundBeta.playNotificationSound === 'function') {
+                return window.CustomSoundBeta.playNotificationSound(customSoundVolume)
+                    .then((played) => {
+                        dispatchNotification(Boolean(played));
+                    })
+                    .catch(() => {
+                        dispatchNotification(false);
+                    });
             }
+
+            dispatchNotification(!notificationSound);
         }
 
         function setColor(color) {
@@ -2483,7 +2616,27 @@
                 updateDynamicTitle();
             });
             document.getElementById('notifyOnCompleteInput').addEventListener('change', saveSettings);
-            document.getElementById('notificationSoundInput').addEventListener('change', saveSettings);
+            document.getElementById('notificationSoundInput').addEventListener('change', () => {
+                saveSettings();
+                syncCustomSoundUI();
+            });
+            if (window.CustomSoundBeta && typeof window.CustomSoundBeta.initUI === 'function') {
+                window.CustomSoundBeta.initUI({
+                    getState: () => ({
+                        notificationSound,
+                        customSoundEnabled,
+                        customSoundVolume,
+                        customSoundFileName,
+                    }),
+                    onStateChange: (patch) => {
+                        if ('customSoundEnabled' in patch) customSoundEnabled = patch.customSoundEnabled;
+                        if ('customSoundVolume' in patch) customSoundVolume = patch.customSoundVolume;
+                        if ('customSoundFileName' in patch) customSoundFileName = patch.customSoundFileName;
+                        syncCustomSoundUI();
+                        saveSettings();
+                    },
+                });
+            }
             document.getElementById('requireInteractionInput').addEventListener('change', () => {
                 toggleFocusSetting();
                 saveSettings();

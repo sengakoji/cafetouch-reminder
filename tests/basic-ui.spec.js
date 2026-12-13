@@ -226,4 +226,39 @@ test.describe('基本UI - PCブラウザ専用', () => {
         await expect(page.locator('#actionTimeInput')).toHaveValue('30');
         await expect(page.locator('#notificationAdvanceInput')).toHaveValue('0');
     });
+
+    test('カスタム通知音（ベータ）UIの表示・トグル切替・親トグル連動でエラーが発生しない', async ({ page }) => {
+        await page.locator('label[for="settingsToggle"]').click();
+
+        const wrapper = page.locator('#customSoundWrapper');
+        const toggleInput = page.locator('#customSoundEnabledInput');
+        const toggleLabel = page.locator('label[for="customSoundEnabledInput"]');
+        const controls = page.locator('#customSoundControls');
+
+        await expect(wrapper).toBeVisible();
+        await expect(toggleInput).not.toBeChecked();
+        await expect(controls).toBeHidden();
+        await expect(wrapper).not.toHaveClass(/setting-disabled/);
+
+        // ベータトグルを ON にすると詳細コントロールが表示される
+        await toggleLabel.click();
+        await expect(toggleInput).toBeChecked();
+        await expect(controls).toBeVisible();
+        await expect(page.locator('#customSoundSelectBtn')).toBeVisible();
+        await expect(page.locator('#customSoundVolumeInput')).toHaveValue('100');
+
+        // 親トグル「通知時に音を鳴らす」を OFF にすると無効化表示になる
+        await page.locator('label[for="notificationSoundInput"]').click();
+        await expect(wrapper).toHaveClass(/setting-disabled/);
+
+        // 親トグルを ON に戻すと有効に戻る
+        await page.locator('label[for="notificationSoundInput"]').click();
+        await expect(wrapper).not.toHaveClass(/setting-disabled/);
+
+        // リロード後も ON 状態が保持される
+        await page.reload();
+        await page.locator('label[for="settingsToggle"]').click();
+        await expect(page.locator('#customSoundEnabledInput')).toBeChecked();
+        await expect(page.locator('#customSoundControls')).toBeVisible();
+    });
 });

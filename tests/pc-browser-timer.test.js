@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 
 const htmlSource = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
+const customSoundScript = fs.readFileSync(path.resolve(__dirname, '../custom-sound.js'), 'utf8');
 const scriptMatches = [...htmlSource.matchAll(/<script>([\s\S]*?)<\/script>/g)];
 assert.ok(scriptMatches.length >= 2, 'index.html should contain head init script and main app script');
 const headInitScript = scriptMatches[0][1];
@@ -69,10 +70,19 @@ function createAppHarness({
     requestPermissionHandler = undefined,
     swRegistrations = [],
     cacheNames = [],
+    mockAudioPlay = undefined,
+    mockStoredAudioBlob = undefined,
+    mockAudioContextFactory = undefined,
 } = {}) {
     const clock = { now: now.getTime() };
     const notifications = [];
     const alerts = [];
+    const audioPlays = [];
+    const webAudioEvents = [];
+    const idbStore = new Map();
+    if (mockStoredAudioBlob !== undefined) {
+        idbStore.set('notification', mockStoredAudioBlob);
+    }
     const storage = new Map();
     if (rawStoredString !== undefined) {
         storage.set('cafeTouchSettings', rawStoredString);
@@ -95,6 +105,16 @@ function createAppHarness({
         ['notificationAdvanceInput', createMockElement('notificationAdvanceInput', { value: '0' })],
         ['notifyOnCompleteInput', createMockElement('notifyOnCompleteInput', { checked: false })],
         ['notificationSoundInput', createMockElement('notificationSoundInput', { checked: true })],
+        ['customSoundWrapper', createMockElement('customSoundWrapper')],
+        ['customSoundEnabledInput', createMockElement('customSoundEnabledInput', { checked: false })],
+        ['customSoundControls', createMockElement('customSoundControls', { style: { display: 'none' } })],
+        ['customSoundSelectBtn', createMockElement('customSoundSelectBtn')],
+        ['customSoundFileInput', createMockElement('customSoundFileInput')],
+        ['customSoundFileName', createMockElement('customSoundFileName')],
+        ['customSoundClearBtn', createMockElement('customSoundClearBtn', { disabled: true })],
+        ['customSoundVolumeInput', createMockElement('customSoundVolumeInput', { value: '100' })],
+        ['customSoundVolumeValue', createMockElement('customSoundVolumeValue', { textContent: '100%' })],
+        ['customSoundPreviewBtn', createMockElement('customSoundPreviewBtn', { disabled: true })],
         ['requireInteractionInput', createMockElement('requireInteractionInput', { checked: false })],
         ['preventFocusOnNotificationClickInput', createMockElement('preventFocusOnNotificationClickInput', { checked: false })],
         ['preventFocusWrapper', createMockElement('preventFocusWrapper')],
@@ -213,6 +233,77 @@ function createAppHarness({
         },
     };
 
+    class MockAudio {
+        constructor(src) {
+            this.src = src;
+            this.volume = 1;
+            this.currentTime = 0;
+            this.paused = true;
+            this.onended = null;
+        }
+        pause() {
+            this.paused = true;
+        }
+        async play() {
+            audioPlays.push({ src: this.src, volume: this.volume });
+            if (typeof mockAudioPlay === 'function') {
+                return await mockAudioPlay(this);
+            }
+            this.paused = false;
+        }
+    }
+
+    const mockIndexedDB = {
+        open() {
+            const req = { result: null, error: null, onupgradeneeded: null, onsuccess: null, onerror: null };
+            const db = {
+                objectStoreNames: { contains: () => true },
+                createObjectStore() {},
+                transaction() {
+                    const tx = {
+                        oncomplete: null,
+                        onerror: null,
+                        onabort: null,
+                        objectStore() {
+                            return {
+                                put(val, key) {
+                                    idbStore.set(key, val);
+                                    const r = { onerror: null };
+                                    queueMicrotask(() => { if (tx.oncomplete) tx.oncomplete(); });
+                                    return r;
+                                },
+                                get(key) {
+                                    const r = { result: idbStore.get(key), onsuccess: null, onerror: null };
+                                    queueMicrotask(() => { if (r.onsuccess) r.onsuccess(); });
+                                    return r;
+                                },
+                                delete(key) {
+                                    idbStore.delete(key);
+                                    const r = { onerror: null };
+                                    queueMicrotask(() => { if (tx.oncomplete) tx.oncomplete(); });
+                                    return r;
+                                },
+                            };
+                        },
+                    };
+                    return tx;
+                },
+                close() {},
+            };
+            queueMicrotask(() => {
+                req.result = db;
+                if (req.onsuccess) req.onsuccess();
+            });
+            return req;
+        },
+        deleteDatabase() {
+            idbStore.clear();
+            const req = { onsuccess: null, onerror: null, onblocked: null };
+            queueMicrotask(() => { if (req.onsuccess) req.onsuccess(); });
+            return req;
+        },
+    };
+
     const windowListeners = new Map();
     const context = {
         Date: ClockDate,
@@ -221,6 +312,8 @@ function createAppHarness({
         caches,
         navigator,
         Notification: MockNotification,
+        Audio: MockAudio,
+        indexedDB: mockIndexedDB,
         Worker: MockWorker,
         Blob: class MockBlob {},
         URL: { createObjectURL: () => 'blob:mock', revokeObjectURL() {} },
@@ -231,6 +324,11 @@ function createAppHarness({
         setTimeout,
         clearTimeout,
     };
+    if (typeof mockAudioContextFactory === 'function') {
+        context.AudioContext = function MockAudioContext() {
+            return mockAudioContextFactory(webAudioEvents);
+        };
+    }
     context.window = {
         caches,
         focus() {},
@@ -247,6 +345,7 @@ function createAppHarness({
 
     vm.createContext(context);
     vm.runInContext(headInitScript, context);
+    vm.runInContext(customSoundScript, context);
     vm.runInContext(`
         ${mainAppScript}
         this.__api = {
@@ -262,6 +361,11 @@ function createAppHarness({
                 sleepTimeAutoUpdate,
                 isDelayedBySleepTime,
                 notifyOnComplete,
+                notificationSound,
+                muteNotifications,
+                customSoundEnabled,
+                customSoundVolume,
+                customSoundFileName,
                 showTitleTimer,
                 autoUpdateNext,
                 nextNotificationTime,
@@ -283,6 +387,11 @@ function createAppHarness({
                 if ('sleepTimeAutoUpdate' in patch) sleepTimeAutoUpdate = patch.sleepTimeAutoUpdate;
                 if ('isDelayedBySleepTime' in patch) isDelayedBySleepTime = patch.isDelayedBySleepTime;
                 if ('notifyOnComplete' in patch) notifyOnComplete = patch.notifyOnComplete;
+                if ('notificationSound' in patch) notificationSound = patch.notificationSound;
+                if ('muteNotifications' in patch) muteNotifications = patch.muteNotifications;
+                if ('customSoundEnabled' in patch) customSoundEnabled = patch.customSoundEnabled;
+                if ('customSoundVolume' in patch) customSoundVolume = patch.customSoundVolume;
+                if ('customSoundFileName' in patch) customSoundFileName = patch.customSoundFileName;
                 if ('showTitleTimer' in patch) showTitleTimer = patch.showTitleTimer;
                 if ('autoUpdateNext' in patch) autoUpdateNext = patch.autoUpdateNext;
                 if ('nextNotificationTime' in patch) nextNotificationTime = patch.nextNotificationTime;
@@ -306,6 +415,8 @@ function createAppHarness({
             updateNotificationStatus,
             unregisterLegacyServiceWorkers,
             clampNotificationAdvanceSeconds,
+            showNotification,
+            syncCustomSoundUI,
         };
     `, context);
 
@@ -317,6 +428,10 @@ function createAppHarness({
         caches,
         notifications,
         alerts,
+        audioPlays,
+        webAudioEvents,
+        idbStore,
+        CustomSoundBeta: context.CustomSoundBeta,
         MockNotification,
         moveTo(time) { clock.now = time.getTime(); },
         triggerLoad() {
@@ -925,4 +1040,294 @@ test('cooldown completion, unnotified completion, and retroactive input before a
     retroApp.api.recalculateNextNotificationTime(true);
     assert.equal(retroApp.api.getState().nextNotificationTime.getTime(), localTime(18, 16, 0, 0).getTime());
     assert.equal(retroApp.api.getState().lastScheduledSource, 'fixed');
+});
+
+test('custom sound beta: plays custom audio and dispatches silent: true when enabled and playback succeeds', async () => {
+    const app = createAppHarness({
+        now: localTime(18, 12, 0),
+        storedSettings: {
+            notificationSound: true,
+            customSoundEnabled: true,
+            customSoundVolume: 0.6,
+            customSoundFileName: 'chime.mp3',
+        },
+        mockStoredAudioBlob: { size: 1024, type: 'audio/mpeg' },
+    });
+    app.api.loadSettings();
+
+    await app.api.showNotification('テストタイトル', 'テスト本文', 'remind');
+    assert.equal(app.audioPlays.length, 1);
+    assert.equal(app.audioPlays[0].volume, 0.6);
+    assert.equal(app.notifications.length, 1);
+    assert.equal(app.notifications[0].options.silent, true);
+});
+
+test('custom sound beta: falls back to silent: false when audio playback is rejected or audio is missing', async () => {
+    const rejectedApp = createAppHarness({
+        now: localTime(18, 12, 0),
+        storedSettings: {
+            notificationSound: true,
+            customSoundEnabled: true,
+            customSoundVolume: 0.8,
+            customSoundFileName: 'chime.mp3',
+        },
+        mockStoredAudioBlob: { size: 1024, type: 'audio/mpeg' },
+        mockAudioPlay: async () => {
+            const err = new Error('Autoplay blocked');
+            err.name = 'NotAllowedError';
+            throw err;
+        },
+    });
+    rejectedApp.api.loadSettings();
+
+    await rejectedApp.api.showNotification('テストタイトル', 'テスト本文', 'remind');
+    assert.equal(rejectedApp.audioPlays.length, 1);
+    assert.equal(rejectedApp.notifications.length, 1);
+    assert.equal(rejectedApp.notifications[0].options.silent, false);
+
+    // 音声未登録（IndexedDB に Blob なし）でも無音にせず OS 標準通知音へフォールバックすること
+    const missingBlobApp = createAppHarness({
+        now: localTime(18, 12, 0),
+        storedSettings: {
+            notificationSound: true,
+            customSoundEnabled: true,
+            customSoundVolume: 1,
+            customSoundFileName: '',
+        },
+    });
+    missingBlobApp.api.loadSettings();
+
+    await missingBlobApp.api.showNotification('テストタイトル', 'テスト本文', 'remind');
+    assert.equal(missingBlobApp.audioPlays.length, 0);
+    assert.equal(missingBlobApp.notifications.length, 1);
+    assert.equal(missingBlobApp.notifications[0].options.silent, false);
+});
+
+test('custom sound beta: does not play custom audio when notificationSound is false or notifications are muted', async () => {
+    // 1. notificationSound = false
+    const soundOffApp = createAppHarness({
+        now: localTime(18, 12, 0),
+        storedSettings: {
+            notificationSound: false,
+            customSoundEnabled: true,
+            customSoundFileName: 'chime.mp3',
+        },
+        mockStoredAudioBlob: { size: 1024, type: 'audio/mpeg' },
+    });
+    soundOffApp.api.loadSettings();
+
+    await soundOffApp.api.showNotification('テストタイトル', 'テスト本文', 'remind');
+    assert.equal(soundOffApp.audioPlays.length, 0);
+    assert.equal(soundOffApp.notifications.length, 1);
+    assert.equal(soundOffApp.notifications[0].options.silent, true);
+    assert.equal(soundOffApp.elements.get('customSoundWrapper').classList.contains('setting-disabled'), true);
+
+    // 2. muteNotifications = true (type !== 'test')
+    const mutedApp = createAppHarness({
+        now: localTime(18, 12, 0),
+        storedSettings: {
+            notificationSound: true,
+            muteNotifications: true,
+            customSoundEnabled: true,
+            customSoundFileName: 'chime.mp3',
+        },
+        mockStoredAudioBlob: { size: 1024, type: 'audio/mpeg' },
+    });
+    mutedApp.api.loadSettings();
+
+    await mutedApp.api.showNotification('テストタイトル', 'テスト本文', 'remind');
+    assert.equal(mutedApp.audioPlays.length, 0);
+    assert.equal(mutedApp.notifications.length, 0);
+});
+
+test('custom sound beta: defaults to customSoundEnabled = false and preserves legacy settings compatibility', () => {
+    const legacyApp = createAppHarness({
+        now: localTime(18, 12, 0),
+        storedSettings: {
+            fixedTimes: ['04:00', '16:00'],
+            cooldownMinutes: 180,
+            actionTimeSeconds: 30,
+            notificationSound: true,
+        },
+    });
+    legacyApp.api.loadSettings();
+
+    const state = legacyApp.api.getState();
+    assert.equal(state.customSoundEnabled, false);
+    assert.equal(state.customSoundVolume, 1);
+    assert.equal(state.customSoundFileName, '');
+    assert.equal(legacyApp.elements.get('customSoundEnabledInput').checked, false);
+    assert.equal(legacyApp.elements.get('customSoundWrapper').classList.contains('setting-disabled'), false);
+
+    // 通常経路は同期で Notification を発火する
+    legacyApp.api.showNotification('同期テスト', '本文', 'remind');
+    assert.equal(legacyApp.audioPlays.length, 0);
+    assert.equal(legacyApp.notifications.length, 1);
+    assert.equal(legacyApp.notifications[0].options.silent, false);
+});
+
+test('custom sound beta: plays via Web Audio API when AudioContext reaches running state and dispatches silent: true', async () => {
+    const app = createAppHarness({
+        now: localTime(18, 12, 0),
+        storedSettings: {
+            notificationSound: true,
+            customSoundEnabled: true,
+            customSoundVolume: 0.4,
+            customSoundFileName: 'chime.wav',
+        },
+        mockStoredAudioBlob: {
+            size: 1024,
+            type: 'audio/wav',
+            async arrayBuffer() { return new ArrayBuffer(16); },
+        },
+        mockAudioContextFactory: (events) => {
+            const ctx = {
+                state: 'suspended',
+                destination: {},
+                async resume() {
+                    this.state = 'running';
+                    events.push({ type: 'resume', state: this.state });
+                },
+                async decodeAudioData() {
+                    events.push({ type: 'decode' });
+                    return { duration: 1.0 };
+                },
+                createBufferSource() {
+                    return {
+                        buffer: null,
+                        onended: null,
+                        connect() {},
+                        disconnect() {},
+                        start() { events.push({ type: 'start' }); },
+                        stop() {},
+                    };
+                },
+                createGain() {
+                    const gain = { value: 1 };
+                    return {
+                        gain,
+                        connect() { events.push({ type: 'gain', value: gain.value }); },
+                        disconnect() {},
+                    };
+                },
+                async close() {
+                    this.state = 'closed';
+                    events.push({ type: 'close' });
+                },
+            };
+            return ctx;
+        },
+    });
+    app.api.loadSettings();
+
+    await app.api.showNotification('Web Audio テスト', '本文', 'remind');
+    assert.equal(app.notifications.length, 1);
+    assert.equal(app.notifications[0].options.silent, true);
+    assert.equal(app.audioPlays.length, 0);
+    assert.ok(app.webAudioEvents.some((e) => e.type === 'start'));
+    assert.ok(app.webAudioEvents.some((e) => e.type === 'gain' && e.value === 0.4));
+});
+
+test('custom sound beta: closes AudioContext and falls back to silent: false when suspended or timed out without delayed playback', async () => {
+    // 1. resume() しても running にならない場合は破棄して silent: false
+    const suspendedApp = createAppHarness({
+        now: localTime(18, 12, 0),
+        storedSettings: {
+            notificationSound: true,
+            customSoundEnabled: true,
+            customSoundVolume: 1,
+            customSoundFileName: 'chime.wav',
+        },
+        mockStoredAudioBlob: {
+            size: 1024,
+            type: 'audio/wav',
+            async arrayBuffer() { return new ArrayBuffer(16); },
+        },
+        mockAudioContextFactory: (events) => ({
+            state: 'suspended',
+            destination: {},
+            async resume() {
+                events.push({ type: 'resume-stayed-suspended' });
+            },
+            async decodeAudioData() {
+                events.push({ type: 'decode' });
+                return { duration: 1.0 };
+            },
+            createBufferSource() {
+                return {
+                    connect() {},
+                    disconnect() {},
+                    start() { events.push({ type: 'start' }); },
+                    stop() {},
+                };
+            },
+            createGain() {
+                return { gain: { value: 1 }, connect() {}, disconnect() {} };
+            },
+            async close() {
+                this.state = 'closed';
+                events.push({ type: 'close' });
+            },
+        }),
+    });
+    suspendedApp.api.loadSettings();
+
+    await suspendedApp.api.showNotification('保留テスト', '本文', 'remind');
+    assert.equal(suspendedApp.notifications.length, 1);
+    assert.equal(suspendedApp.notifications[0].options.silent, false);
+    assert.equal(suspendedApp.audioPlays.length, 0);
+    assert.ok(suspendedApp.webAudioEvents.some((e) => e.type === 'close'));
+    assert.equal(suspendedApp.webAudioEvents.some((e) => e.type === 'start'), false);
+
+    // 2. resume() がタイムアウトした場合は破棄して false を返し、後から resume が解決しても再生されない
+    let resolveLateResume = null;
+    const timeoutApp = createAppHarness({
+        now: localTime(18, 12, 0),
+        mockStoredAudioBlob: {
+            size: 1024,
+            type: 'audio/wav',
+            async arrayBuffer() { return new ArrayBuffer(16); },
+        },
+        mockAudioContextFactory: (events) => ({
+            state: 'suspended',
+            destination: {},
+            resume() {
+                return new Promise((resolve) => {
+                    resolveLateResume = () => {
+                        this.state = 'running';
+                        resolve();
+                    };
+                });
+            },
+            async decodeAudioData() {
+                events.push({ type: 'decode' });
+                return { duration: 1.0 };
+            },
+            createBufferSource() {
+                return {
+                    connect() {},
+                    disconnect() {},
+                    start() { events.push({ type: 'start' }); },
+                    stop() {},
+                };
+            },
+            createGain() {
+                return { gain: { value: 1 }, connect() {}, disconnect() {} };
+            },
+            async close() {
+                this.state = 'closed';
+                events.push({ type: 'close' });
+            },
+        }),
+    });
+
+    const played = await timeoutApp.CustomSoundBeta.playNotificationSound(1, { timeoutMs: 30 });
+    assert.equal(played, false);
+    assert.ok(timeoutApp.webAudioEvents.some((e) => e.type === 'close'));
+
+    // タイムアウト後に遅れて resume が解決しても、破棄済みなので decode/start されないこと
+    if (resolveLateResume) resolveLateResume();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(timeoutApp.webAudioEvents.some((e) => e.type === 'start'), false);
+    assert.equal(timeoutApp.audioPlays.length, 0);
 });
