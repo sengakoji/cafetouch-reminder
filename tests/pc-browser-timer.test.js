@@ -65,6 +65,8 @@ function createAppHarness({
     storedSettings = undefined,
     rawStoredString = undefined,
     notificationPermission = 'granted',
+    notificationSupported = true,
+    requestPermissionHandler = undefined,
     swRegistrations = [],
 } = {}) {
     const clock = { now: now.getTime() };
@@ -128,6 +130,7 @@ function createAppHarness({
         ['envGuideModalTitle', createMockElement('envGuideModalTitle')],
         ['envGuideModalContent', createMockElement('envGuideModalContent')],
         ['envGuideSettingsContent', createMockElement('envGuideSettingsContent')],
+        ['notificationStatus', createMockElement('notificationStatus')],
         ['notificationStatusInSettings', createMockElement('notificationStatusInSettings')],
         ['themeColorMeta', createMockElement('themeColorMeta')],
     ]);
@@ -181,7 +184,8 @@ function createAppHarness({
         close() {}
     }
     MockNotification.permission = notificationPermission;
-    MockNotification.requestPermission = async () => notificationPermission;
+    MockNotification.requestPermission = requestPermissionHandler
+        || (async () => MockNotification.permission);
 
     class MockWorker {
         constructor() { this.onmessage = null; }
@@ -219,13 +223,17 @@ function createAppHarness({
         clearTimeout,
     };
     context.window = {
-        Notification: MockNotification,
         focus() {},
         addEventListener(type, fn) {
             if (!windowListeners.has(type)) windowListeners.set(type, []);
             windowListeners.get(type).push(fn);
         },
     };
+    if (notificationSupported) {
+        context.window.Notification = MockNotification;
+    } else {
+        delete context.Notification;
+    }
 
     vm.createContext(context);
     vm.runInContext(headInitScript, context);
@@ -284,6 +292,8 @@ function createAppHarness({
             markCompleted,
             resetTimer,
             confirmRetroactive,
+            enableNotifications,
+            updateNotificationStatus,
             unregisterLegacyServiceWorkers,
             clampNotificationAdvanceSeconds,
         };
@@ -296,6 +306,7 @@ function createAppHarness({
         localStorage,
         notifications,
         alerts,
+        MockNotification,
         moveTo(time) { clock.now = time.getTime(); },
         triggerLoad() {
             const fns = windowListeners.get('load') || [];
@@ -728,4 +739,68 @@ test('completing during sleep time with sleepTimeNotifyOnEnd=false preserves las
     assert.equal(app.elements.get('lastTouchDisplay').classList.contains('placeholder'), false);
     assert.equal(app.elements.get('statusDisplay').textContent, 'おやすみタイム中');
     assert.equal(app.elements.get('nextTouchDisplay').textContent, '次回 未設定');
+});
+
+test('updateNotificationStatus switches banner and settings text by permission state', () => {
+    // 1. default（未設定）
+    const app = createAppHarness({ now: localTime(18, 12, 0), notificationPermission: 'default' });
+    app.api.updateNotificationStatus();
+    assert.equal(app.document.documentElement.style.getPropertyValue('--notification-request-display'), 'block');
+    assert.equal(app.elements.get('notificationStatus').textContent, '⚠️ ここをクリックして通知を許可してください');
+    assert.equal(app.elements.get('notificationStatusInSettings').textContent, '通知が無効です');
+
+    // 2. denied（ブロック中）
+    app.MockNotification.permission = 'denied';
+    app.api.updateNotificationStatus();
+    assert.equal(app.document.documentElement.style.getPropertyValue('--notification-request-display'), 'block');
+    assert.equal(
+        app.elements.get('notificationStatus').textContent,
+        '🚫 通知がブロックされています（アドレスバーのアイコン → サイトの設定 から通知を許可してください）',
+    );
+    assert.equal(
+        app.elements.get('notificationStatusInSettings').textContent,
+        '通知がブロックされています（ブラウザ設定から許可してください）',
+    );
+
+    // 3. granted（許可済み）
+    app.MockNotification.permission = 'granted';
+    app.api.updateNotificationStatus();
+    assert.equal(app.document.documentElement.style.getPropertyValue('--notification-request-display'), 'none');
+    assert.equal(app.elements.get('notificationStatusInSettings').textContent, '✓ 通知が有効になっています');
+
+    // 4. 非対応ブラウザ
+    const unsupported = createAppHarness({ now: localTime(18, 12, 0), notificationSupported: false });
+    unsupported.api.updateNotificationStatus();
+    assert.equal(unsupported.document.documentElement.style.getPropertyValue('--notification-request-display'), 'block');
+    assert.equal(unsupported.elements.get('notificationStatus').textContent, '⚠️ このブラウザは通知に対応していません');
+    assert.equal(unsupported.elements.get('notificationStatusInSettings').textContent, '通知非対応のブラウザです');
+});
+
+test('enableNotifications shows site-settings guidance on default result or error without blocking alert', async () => {
+    const app = createAppHarness({
+        now: localTime(18, 12, 0),
+        notificationPermission: 'default',
+        requestPermissionHandler: async () => 'default',
+    });
+
+    await app.api.enableNotifications();
+    assert.equal(app.alerts.length, 0);
+    assert.equal(
+        app.elements.get('notificationStatus').textContent,
+        '⚠️ 許可ダイアログが表示されない場合は、アドレスバーのアイコン（サイトの設定）から通知を許可してください',
+    );
+
+    // 例外発生時も alert なしで同じ補足案内を表示すること
+    const failingApp = createAppHarness({
+        now: localTime(18, 12, 0),
+        notificationPermission: 'default',
+        requestPermissionHandler: async () => { throw new Error('quiet prompt blocked'); },
+    });
+
+    await failingApp.api.enableNotifications();
+    assert.equal(failingApp.alerts.length, 0);
+    assert.equal(
+        failingApp.elements.get('notificationStatus').textContent,
+        '⚠️ 許可ダイアログが表示されない場合は、アドレスバーのアイコン（サイトの設定）から通知を許可してください',
+    );
 });

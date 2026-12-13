@@ -2085,8 +2085,16 @@
         }
 
         async function enableNotifications() {
+            const statusBanner = document.getElementById('notificationStatus');
+            const quietPromptGuidance = '⚠️ 許可ダイアログが表示されない場合は、アドレスバーのアイコン（サイトの設定）から通知を許可してください';
+
             if (!("Notification" in window)) {
-                alert('このブラウザは通知に対応していません。');
+                updateNotificationStatus();
+                return;
+            }
+
+            if (Notification.permission === 'denied') {
+                updateNotificationStatus();
                 return;
             }
 
@@ -2096,11 +2104,17 @@
 
                 if (permission === 'granted') {
                     showNotification('通知が有効になりました！', 'これからカフェタッチの時間をお知らせします♪');
-                } else if (permission === 'denied') {
-                    alert('通知がブロックされています。ブラウザの設定から通知を許可してください。');
+                } else if (permission === 'default') {
+                    if (statusBanner) {
+                        statusBanner.textContent = quietPromptGuidance;
+                    }
                 }
             } catch (err) {
                 console.error('Notification error:', err);
+                updateNotificationStatus();
+                if (statusBanner) {
+                    statusBanner.textContent = quietPromptGuidance;
+                }
             }
         }
 
@@ -2270,14 +2284,50 @@
         }
 
         function updateNotificationStatus() {
-            const granted = (("Notification" in window) && (Notification.permission === 'granted'));
+            const supported = ("Notification" in window);
+            const permission = supported ? Notification.permission : 'unsupported';
+            const granted = (permission === 'granted');
 
             document.documentElement.style.setProperty('--notification-request-display', granted ? 'none' : 'block');
 
+            const statusBanner = document.getElementById('notificationStatus');
             const statusInSettings = document.getElementById('notificationStatusInSettings');
-            if (statusInSettings) {
-                statusInSettings.textContent = granted ? '✓ 通知が有効になっています' : '通知が無効です';
-                statusInSettings.style.color = granted ? '' : 'var(--color-slate-500)';
+
+            if (!supported) {
+                if (statusBanner) {
+                    statusBanner.textContent = '⚠️ このブラウザは通知に対応していません';
+                    statusBanner.style.cursor = 'default';
+                }
+                if (statusInSettings) {
+                    statusInSettings.textContent = '通知非対応のブラウザです';
+                    statusInSettings.style.color = 'var(--color-slate-500)';
+                }
+                return;
+            }
+
+            if (granted) {
+                if (statusInSettings) {
+                    statusInSettings.textContent = '✓ 通知が有効になっています';
+                    statusInSettings.style.color = '';
+                }
+            } else if (permission === 'denied') {
+                if (statusBanner) {
+                    statusBanner.textContent = '🚫 通知がブロックされています（アドレスバーのアイコン → サイトの設定 から通知を許可してください）';
+                    statusBanner.style.cursor = 'default';
+                }
+                if (statusInSettings) {
+                    statusInSettings.textContent = '通知がブロックされています（ブラウザ設定から許可してください）';
+                    statusInSettings.style.color = 'var(--color-slate-500)';
+                }
+            } else {
+                if (statusBanner) {
+                    statusBanner.textContent = '⚠️ ここをクリックして通知を許可してください';
+                    statusBanner.style.cursor = 'pointer';
+                }
+                if (statusInSettings) {
+                    statusInSettings.textContent = '通知が無効です';
+                    statusInSettings.style.color = 'var(--color-slate-500)';
+                }
             }
         }
 
