@@ -835,3 +835,94 @@ test('enableNotifications shows site-settings guidance on default result or erro
         '⚠️ 許可ダイアログが表示されない場合は、アドレスバーのアイコン（サイトの設定）から通知を許可してください',
     );
 });
+
+test('completing an already-fired early fixed-time notification skips the same fixed time and avoids false anytime-touch at reset', () => {
+    const app = createAppHarness({
+        now: localTime(18, 15, 59, 50),
+        storedSettings: {
+            fixedTimes: ['04:00', '16:00'],
+            cooldownMinutes: 180,
+            notificationAdvanceSeconds: 10,
+            nextNotificationTime: localTime(18, 16, 0, 0).toISOString(),
+            lastCompletedTime: localTime(18, 13, 30, 0).toISOString(),
+            lastScheduledSource: 'fixed',
+        },
+    });
+    app.api.loadSettings();
+
+    // 15:59:50 に 16:00 の前倒し通知が発火
+    app.api.updateTimerLogic();
+    assert.equal(app.notifications.length, 1);
+    assert.equal(app.api.getState().lastNotifiedTime.getTime(), localTime(18, 16, 0, 0).getTime());
+
+    // 15:59:55 に通知クリック等で即完了 → 同じ 16:00 は再選択されず 19:00:00 が設定される
+    app.moveTo(localTime(18, 15, 59, 55));
+    app.api.markCompleted();
+    assert.equal(app.api.getState().lastCompletedTime.getTime(), localTime(18, 16, 0, 0).getTime());
+    assert.equal(app.api.getState().nextNotificationTime.getTime(), localTime(18, 19, 0, 0).getTime());
+    assert.equal(app.api.getState().lastScheduledSource, 'completed');
+    assert.equal(app.notifications.length, 1);
+
+    // 5秒後の 16:00:00 になっても「いつでもタッチ可能」に誤判定されず通常カウントダウンを維持すること
+    app.moveTo(localTime(18, 16, 0, 0));
+    app.api.updateTimerLogic();
+    assert.equal(app.elements.get('statusDisplay').textContent, '');
+    assert.equal(app.elements.get('timer').textContent, '03:00:00');
+    assert.equal(app.document.title, '(180分) カフェタッチリマインダー');
+});
+
+test('cooldown completion, unnotified completion, and retroactive input before a fixed reset still schedule that fixed reset', () => {
+    // 1. クールタイム由来の通知（15:59:50）を 15:59:55 に完了 → 直後の 16:00 リセットをそのまま予定する
+    const cooldownApp = createAppHarness({
+        now: localTime(18, 15, 59, 55),
+        storedSettings: {
+            fixedTimes: ['04:00', '16:00'],
+            cooldownMinutes: 180,
+            notificationAdvanceSeconds: 10,
+            nextNotificationTime: localTime(18, 15, 59, 58).toISOString(),
+            lastNotifiedTime: localTime(18, 15, 59, 58).toISOString(),
+            lastCompletedTime: localTime(18, 12, 59, 58).toISOString(),
+            lastScheduledSource: 'completed',
+        },
+    });
+    cooldownApp.api.loadSettings();
+    cooldownApp.api.markCompleted();
+    assert.equal(cooldownApp.api.getState().nextNotificationTime.getTime(), localTime(18, 16, 0, 0).getTime());
+    assert.equal(cooldownApp.api.getState().lastScheduledSource, 'fixed');
+
+    // 2. 通知未発火の固定時刻予定に対して 14:00 に手動完了 → 16:00 を飛ばさず予定する
+    const earlyManualApp = createAppHarness({
+        now: localTime(18, 14, 0, 0),
+        storedSettings: {
+            fixedTimes: ['04:00', '16:00'],
+            cooldownMinutes: 180,
+            notificationAdvanceSeconds: 10,
+            nextNotificationTime: localTime(18, 16, 0, 0).toISOString(),
+            lastNotifiedTime: null,
+            lastCompletedTime: localTime(18, 13, 30, 0).toISOString(),
+            lastScheduledSource: 'fixed',
+        },
+    });
+    earlyManualApp.api.loadSettings();
+    earlyManualApp.api.markCompleted();
+    assert.equal(earlyManualApp.api.getState().nextNotificationTime.getTime(), localTime(18, 16, 0, 0).getTime());
+    assert.equal(earlyManualApp.api.getState().lastScheduledSource, 'fixed');
+
+    // 3. 遡及登録（isRetroactive = true）で 15:59:55 を登録 → 16:00 を飛ばさず予定する
+    const retroApp = createAppHarness({
+        now: localTime(18, 15, 59, 55),
+        storedSettings: {
+            fixedTimes: ['04:00', '16:00'],
+            cooldownMinutes: 180,
+            notificationAdvanceSeconds: 10,
+            nextNotificationTime: localTime(18, 16, 0, 0).toISOString(),
+            lastNotifiedTime: localTime(18, 16, 0, 0).toISOString(),
+            lastScheduledSource: 'fixed',
+        },
+    });
+    retroApp.api.loadSettings();
+    retroApp.api.setState({ lastCompletedTime: localTime(18, 15, 59, 55) });
+    retroApp.api.recalculateNextNotificationTime(true);
+    assert.equal(retroApp.api.getState().nextNotificationTime.getTime(), localTime(18, 16, 0, 0).getTime());
+    assert.equal(retroApp.api.getState().lastScheduledSource, 'fixed');
+});

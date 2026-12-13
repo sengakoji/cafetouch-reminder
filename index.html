@@ -1726,6 +1726,21 @@
             const nextFixed = getNextFixedTime(now);
 
             if (lastCompletedTime) {
+                // 固定リセット時刻の前倒し通知が発火済みで、予定時刻より数秒早く完了した場合は
+                // 同じ固定時刻を再選択したり直後に「いつでもタッチ可能」へ誤判定されないよう予定時刻を基準にする
+                const isEarlyFixedCompletion = !isRetroactive &&
+                    notificationAdvanceSeconds > 0 &&
+                    lastScheduledSource === 'fixed' &&
+                    nextNotificationTime &&
+                    lastNotifiedTime &&
+                    lastNotifiedTime.getTime() === nextNotificationTime.getTime() &&
+                    lastCompletedTime < nextNotificationTime &&
+                    (nextNotificationTime.getTime() - lastCompletedTime.getTime()) <= notificationAdvanceSeconds * 1000;
+
+                if (isEarlyFixedCompletion) {
+                    lastCompletedTime = new Date(nextNotificationTime.getTime());
+                }
+
                 const cooldownEnd = new Date(lastCompletedTime.getTime() + cooldownMinutes * 60 * 1000);
                 const firstResetAfterTouch = getNextFixedTime(lastCompletedTime);
 
