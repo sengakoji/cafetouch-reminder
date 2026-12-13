@@ -68,6 +68,7 @@ function createAppHarness({
     notificationSupported = true,
     requestPermissionHandler = undefined,
     swRegistrations = [],
+    cacheNames = [],
 } = {}) {
     const clock = { now: now.getTime() };
     const notifications = [];
@@ -196,7 +197,14 @@ function createAppHarness({
     const localStorage = {
         getItem(k) { return storage.has(k) ? storage.get(k) : null; },
         setItem(k, v) { storage.set(k, String(v)); },
+        removeItem(k) { storage.delete(k); },
         clear() { storage.clear(); },
+    };
+
+    const cacheSet = new Set(cacheNames);
+    const caches = {
+        async keys() { return [...cacheSet]; },
+        async delete(key) { return cacheSet.delete(key); },
     };
 
     const navigator = {
@@ -210,6 +218,7 @@ function createAppHarness({
         Date: ClockDate,
         document,
         localStorage,
+        caches,
         navigator,
         Notification: MockNotification,
         Worker: MockWorker,
@@ -223,6 +232,7 @@ function createAppHarness({
         clearTimeout,
     };
     context.window = {
+        caches,
         focus() {},
         addEventListener(type, fn) {
             if (!windowListeners.has(type)) windowListeners.set(type, []);
@@ -304,6 +314,7 @@ function createAppHarness({
         elements,
         document,
         localStorage,
+        caches,
         notifications,
         alerts,
         MockNotification,
@@ -678,15 +689,35 @@ test('corrupted localStorage JSON falls back safely to defaults without crashing
     assert.equal(app.api.getState().notificationAdvanceSeconds, 0);
 });
 
-test('unregisterLegacyServiceWorkers unregisters all legacy registrations on startup', async () => {
+test('unregisterLegacyServiceWorkers unregisters SWs, unsubscribes push, clears cafetouch caches, and removes pushSubscription', async () => {
     let unregistered = 0;
+    let unsubscribed = 0;
     const regs = [
-        { async unregister() { unregistered += 1; return true; } },
+        {
+            pushManager: {
+                async getSubscription() {
+                    return { async unsubscribe() { unsubscribed += 1; return true; } };
+                },
+            },
+            async unregister() { unregistered += 1; return true; },
+        },
         { async unregister() { unregistered += 1; return true; } },
     ];
-    const app = createAppHarness({ now: localTime(18, 12, 0), swRegistrations: regs });
+    const app = createAppHarness({
+        now: localTime(18, 12, 0),
+        storedSettings: { cooldownMinutes: 180 },
+        swRegistrations: regs,
+        cacheNames: ['cafetouch-v4', 'cafetouch-v3', 'other-app-cache'],
+    });
+    app.localStorage.setItem('pushSubscription', '{"endpoint":"https://example.com"}');
+
     await app.api.unregisterLegacyServiceWorkers();
+
     assert.equal(unregistered, 2);
+    assert.equal(unsubscribed, 1);
+    assert.equal(app.localStorage.getItem('pushSubscription'), null);
+    assert.ok(app.localStorage.getItem('cafeTouchSettings') !== null);
+    assert.deepEqual(await app.caches.keys(), ['other-app-cache']);
 });
 
 test('resetTimer stays stopped across reload until markCompleted resumes scheduling', () => {

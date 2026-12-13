@@ -2263,14 +2263,41 @@
         }
 
         async function unregisterLegacyServiceWorkers() {
-            if (!('serviceWorker' in navigator) || typeof navigator.serviceWorker.getRegistrations !== 'function') {
-                return;
-            }
             try {
-                const registrations = await navigator.serviceWorker.getRegistrations();
-                await Promise.all(registrations.map((registration) => registration.unregister()));
+                localStorage.removeItem('pushSubscription');
             } catch (err) {
-                console.error('Failed to unregister legacy Service Workers:', err);
+                console.error('Failed to remove legacy pushSubscription:', err);
+            }
+
+            if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
+                try {
+                    const registrations = await navigator.serviceWorker.getRegistrations();
+                    await Promise.all(registrations.map(async (registration) => {
+                        try {
+                            if (registration.pushManager && typeof registration.pushManager.getSubscription === 'function') {
+                                const subscription = await registration.pushManager.getSubscription();
+                                if (subscription && typeof subscription.unsubscribe === 'function') {
+                                    await subscription.unsubscribe();
+                                }
+                            }
+                        } catch (subErr) {
+                            console.error('Failed to unsubscribe legacy Push subscription:', subErr);
+                        }
+                        await registration.unregister();
+                    }));
+                } catch (err) {
+                    console.error('Failed to unregister legacy Service Workers:', err);
+                }
+            }
+
+            if ('caches' in window && typeof caches.keys === 'function') {
+                try {
+                    const cacheKeys = await caches.keys();
+                    const legacyKeys = cacheKeys.filter((key) => key.startsWith('cafetouch-'));
+                    await Promise.all(legacyKeys.map((key) => caches.delete(key)));
+                } catch (err) {
+                    console.error('Failed to clear legacy caches:', err);
+                }
             }
         }
 
