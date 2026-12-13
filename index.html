@@ -1206,13 +1206,8 @@
                             <strong
                                 style="display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--color-border); padding-bottom: 8px; margin-bottom: 8px;">📖
                                 PCブラウザでの注意事項</strong>
-                            <ul
-                                style="margin: 8px 0 0 0; padding-left: 20px; color: var(--color-text-secondary); line-height: 1.6;">
-                                <li style="margin-bottom: 8px;">「通知を許可」していないと、通知が届きません。</li>
-                                <li style="margin-bottom: 8px;">ローカル環境で動作するため、通知を受け取るにはこのタブを開いたままにしておいてください。</li>
-                                <li id="envGuideSettingsContent"
-                                    style="list-style: none; margin-bottom: 0px; padding: 0;"></li>
-                            </ul>
+                            <div id="envGuideSettingsContent"
+                                style="color: var(--color-text-secondary); line-height: 1.6;"></div>
                         </div>
 
                         <p id="instructionAutoUpdate"><strong>自動更新</strong><br>
@@ -1327,7 +1322,6 @@
         let notificationSound = true;
         let requireInteraction = false;
         let preventFocusOnNotificationClick = false;
-        let preventSleep = true;
         let showTitleTimer = true;
         let autoUpdateNext = true;
         let muteNotifications = false;
@@ -1335,8 +1329,8 @@
         let nextNotificationTime = null;
         let lastNotifiedTime = null;
         let lastCompletedTime = null;
-        let pendingAutoUpdateTime = null;
         let isDelayedNotification = false;
+        let isTimerReset = false;
 
         let remindTitle = "カフェタッチの時間です！";
         let remindBody = "カフェタッチを忘れずに♪";
@@ -1411,8 +1405,8 @@
 
             const htmlDesc = `
                 <div style="margin-bottom: 8px;">
-                    <strong>💻 [PCブラウザでのご利用について]</strong><br>
-                    このアプリはPCブラウザのローカル環境で動作します。通知を受け取るには、ブラウザの通知を許可し、このタブを開いたままにしておいてください。
+                    <strong>💻 PCブラウザでのご利用について</strong><br>
+                    このアプリは外部サーバーを使わずPCブラウザ上で動作します。通知を受け取るには、ブラウザの通知を許可し、このタブを開いたままにしておいてください。
                 </div>
                 <div style="margin-top: 8px; padding: 8px 12px; background: rgba(var(--color-teal-500-rgb), 0.08); border-radius: 6px; font-size: 13px;">
                     <strong>⚡ タブの省電力・スリープ対策</strong><br>
@@ -1423,10 +1417,7 @@
             btn.textContent = 'PCブラウザでのご利用について（注意事項）';
             if (modalTitle) modalTitle.textContent = 'PCブラウザでのご利用について';
             modalContent.innerHTML = htmlDesc;
-            settingsContent.innerHTML = htmlDesc.replace(
-                'margin-bottom: 8px;',
-                'margin-bottom: 8px; padding-top: 8px; border-top: 1px dashed var(--color-border);'
-            );
+            settingsContent.innerHTML = htmlDesc;
         }
 
         const workerCode = `
@@ -1486,7 +1477,6 @@
                 notificationSound = settings.notificationSound !== undefined ? settings.notificationSound : true;
                 requireInteraction = settings.requireInteraction !== undefined ? settings.requireInteraction : false;
                 preventFocusOnNotificationClick = settings.preventFocusOnNotificationClick !== undefined ? settings.preventFocusOnNotificationClick : false;
-                preventSleep = true;
                 showTitleTimer = settings.showTitleTimer !== undefined ? settings.showTitleTimer : true;
                 autoUpdateNext = settings.autoUpdateNext !== undefined ? settings.autoUpdateNext : true;
                 muteNotifications = settings.muteNotifications !== undefined ? settings.muteNotifications : false;
@@ -1499,8 +1489,8 @@
                 nextNotificationTime = parseStoredDate(settings.nextNotificationTime);
                 lastNotifiedTime = parseStoredDate(settings.lastNotifiedTime);
                 lastCompletedTime = parseStoredDate(settings.lastCompletedTime);
-                pendingAutoUpdateTime = parseStoredDate(settings.pendingAutoUpdateTime);
                 isDelayedNotification = settings.isDelayedNotification || false;
+                isTimerReset = settings.isTimerReset || false;
 
                 remindTitle = settings.remindTitle || "カフェタッチの時間です！";
                 remindBody = settings.remindBody || "カフェタッチを忘れずに♪";
@@ -1513,6 +1503,7 @@
                 cooldownMinutes = 180;
                 actionTimeSeconds = 30;
                 notificationAdvanceSeconds = 0;
+                isTimerReset = false;
             }
 
             document.getElementById('cooldownInput').value = cooldownMinutes;
@@ -1554,9 +1545,7 @@
             updateMuteUI();
             updateEnvironmentGuide();
 
-            if (nextNotificationTime && nextNotificationTime < new Date()) {
-                updateTimerLogic(true);
-            } else if (!nextNotificationTime) {
+            if (!isTimerReset && !nextNotificationTime) {
                 recalculateNextNotificationTime();
             } else {
                 updateTimerLogic(true);
@@ -1571,7 +1560,6 @@
             notificationSound = document.getElementById('notificationSoundInput').checked;
             requireInteraction = document.getElementById('requireInteractionInput').checked;
             preventFocusOnNotificationClick = document.getElementById('preventFocusOnNotificationClickInput').checked;
-            preventSleep = true;
             showTitleTimer = document.getElementById('showTitleTimerInput').checked;
             autoUpdateNext = document.getElementById('autoUpdateNextInput').checked;
 
@@ -1595,13 +1583,12 @@
             const settings = {
                 fixedTimes, cooldownMinutes, actionTimeSeconds, notificationAdvanceSeconds, notifyOnComplete, notificationSound,
                 requireInteraction, preventFocusOnNotificationClick,
-                preventSleep, showTitleTimer, autoUpdateNext, muteNotifications, themeMode,
+                showTitleTimer, autoUpdateNext, muteNotifications, themeMode,
                 sleepTimeEnabled, sleepTimeStart, sleepTimeEnd, sleepTimeNotifyOnEnd, sleepTimeAutoUpdate,
                 nextNotificationTime: nextNotificationTime ? nextNotificationTime.toISOString() : null,
                 lastNotifiedTime: lastNotifiedTime ? lastNotifiedTime.toISOString() : null,
                 lastCompletedTime: lastCompletedTime ? lastCompletedTime.toISOString() : null,
-                pendingAutoUpdateTime: pendingAutoUpdateTime ? pendingAutoUpdateTime.toISOString() : null,
-                isDelayedNotification,
+                isDelayedNotification, isTimerReset,
                 remindTitle, remindBody, completeTitle,
                 lastScheduledSource, primaryColor, textColor,
                 isDelayedBySleepTime
@@ -1759,8 +1746,8 @@
             }
 
             lastNotifiedTime = null;
-            pendingAutoUpdateTime = null;
             isDelayedNotification = false;
+            isTimerReset = false;
             document.getElementById('completedBtn').classList.remove('btn-emphasis');
             document.getElementById('autoUpdateBar').style.width = '0%';
 
@@ -1857,9 +1844,11 @@
             lastCompletedTime = null;
             nextNotificationTime = null;
             lastNotifiedTime = null;
-            pendingAutoUpdateTime = null;
             isDelayedNotification = false;
             isDelayedBySleepTime = false;
+            isTimerReset = true;
+            document.getElementById('completedBtn').classList.remove('btn-emphasis');
+            document.getElementById('autoUpdateBar').style.width = '0%';
             saveSettings();
             updateTimerLogic(true);
         }
@@ -1949,7 +1938,10 @@
 
             if (!nextNotificationTime) {
                 updateText('timer', '00:00:00');
-                updateInfo('00:00:00', 'タイマー未設定', '未設定');
+                const statusText = (sleepTimeEnabled && !sleepTimeNotifyOnEnd && lastCompletedTime)
+                    ? 'おやすみタイム中'
+                    : 'タイマー未設定';
+                updateInfo(lastTouchText, statusText, '未設定');
                 updateDynamicTitle();
                 return;
             }

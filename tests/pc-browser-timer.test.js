@@ -250,6 +250,7 @@ function createAppHarness({
                 lastNotifiedTime,
                 lastCompletedTime,
                 isDelayedNotification,
+                isTimerReset,
                 lastScheduledSource,
             }),
             setState: (patch) => {
@@ -270,6 +271,7 @@ function createAppHarness({
                 if ('lastNotifiedTime' in patch) lastNotifiedTime = patch.lastNotifiedTime;
                 if ('lastCompletedTime' in patch) lastCompletedTime = patch.lastCompletedTime;
                 if ('isDelayedNotification' in patch) isDelayedNotification = patch.isDelayedNotification;
+                if ('isTimerReset' in patch) isTimerReset = patch.isTimerReset;
                 if ('lastScheduledSource' in patch) lastScheduledSource = patch.lastScheduledSource;
                 if ('retroactiveBaseTime' in patch) retroactiveBaseTime = patch.retroactiveBaseTime;
             },
@@ -280,6 +282,7 @@ function createAppHarness({
             updateTimerLogic,
             updateDynamicTitle,
             markCompleted,
+            resetTimer,
             confirmRetroactive,
             unregisterLegacyServiceWorkers,
             clampNotificationAdvanceSeconds,
@@ -673,4 +676,56 @@ test('unregisterLegacyServiceWorkers unregisters all legacy registrations on sta
     const app = createAppHarness({ now: localTime(18, 12, 0), swRegistrations: regs });
     await app.api.unregisterLegacyServiceWorkers();
     assert.equal(unregistered, 2);
+});
+
+test('resetTimer stays stopped across reload until markCompleted resumes scheduling', () => {
+    const app = createAppHarness({ now: localTime(18, 12, 0) });
+    app.api.loadSettings();
+    assert.ok(app.api.getState().nextNotificationTime instanceof Date);
+
+    // 明示リセット後は停止状態となり、isTimerReset が保存される
+    app.api.resetTimer();
+    assert.equal(app.api.getState().nextNotificationTime, null);
+    assert.equal(app.api.getState().isTimerReset, true);
+    assert.equal(app.elements.get('statusDisplay').textContent, 'タイマー未設定');
+    assert.equal(app.elements.get('lastTouchDisplay').textContent, '前回 00:00:00');
+    assert.equal(app.readSavedSettings().isTimerReset, true);
+
+    // リロード相当（loadSettings）でも勝手に再開しないこと
+    const reloaded = createAppHarness({
+        now: localTime(18, 12, 30),
+        storedSettings: app.readSavedSettings(),
+    });
+    reloaded.api.loadSettings();
+    assert.equal(reloaded.api.getState().nextNotificationTime, null);
+    assert.equal(reloaded.api.getState().isTimerReset, true);
+    assert.equal(reloaded.elements.get('statusDisplay').textContent, 'タイマー未設定');
+
+    // markCompleted() を呼ぶと正常にタイマーが再開すること
+    reloaded.api.markCompleted();
+    assert.equal(reloaded.api.getState().isTimerReset, false);
+    assert.equal(reloaded.api.getState().nextNotificationTime.getTime(), localTime(18, 15, 30).getTime());
+    assert.equal(reloaded.readSavedSettings().isTimerReset, false);
+});
+
+test('completing during sleep time with sleepTimeNotifyOnEnd=false preserves lastTouchDisplay and shows sleep status', () => {
+    const app = createAppHarness({
+        now: localTime(18, 22, 15, 30),
+        storedSettings: {
+            fixedTimes: ['04:00', '16:00'],
+            cooldownMinutes: 180,
+            sleepTimeEnabled: true,
+            sleepTimeStart: '23:00',
+            sleepTimeEnd: '07:00',
+            sleepTimeNotifyOnEnd: false,
+        },
+    });
+    app.api.loadSettings();
+
+    app.api.markCompleted();
+    assert.equal(app.api.getState().nextNotificationTime, null);
+    assert.equal(app.elements.get('lastTouchDisplay').textContent, '前回 22:15:30');
+    assert.equal(app.elements.get('lastTouchDisplay').classList.contains('placeholder'), false);
+    assert.equal(app.elements.get('statusDisplay').textContent, 'おやすみタイム中');
+    assert.equal(app.elements.get('nextTouchDisplay').textContent, '次回 未設定');
 });
