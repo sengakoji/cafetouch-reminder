@@ -3,59 +3,47 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>カフェタッチリマインダー(PC向け)</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>カフェタッチリマインダー</title>
     <link rel="icon" type="image/png" href="favicon-96x96.png" sizes="96x96" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="shortcut icon" href="favicon.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
-    <meta name="apple-mobile-web-app-title" content="カフェタッチ" />
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" id="themeColorMeta" content="#06BBFA">
-    <link rel="manifest" href="site.webmanifest" />
     <!-- Google Fonts: Roboto の読み込み -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 
-    <!-- Capacitor Core & Plugins (Nativeアプリ環境用) -->
-    <script src="cap-bundle.js"></script>
-    <script>
-        window.isNativePlatform = false;
-        // 本ファイルは Web/PWA でも使用するため、Capacitor オブジェクトの存在を安全に確認する   
-        document.addEventListener('DOMContentLoaded', () => {
-            if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
-                window.isNativePlatform = true;
-                console.log("Running in Capacitor Native Environment");
-            }
-        });
-    </script>
     <script>
         // 即座に色とテーマを適用 & 通知状態をチェック（チラつき防止）
         (function () {
-            const saved = localStorage.getItem('cafeTouchSettings');
-            if (saved) {
-                const settings = JSON.parse(saved);
+            let color = '#06BBFA';
+            let textColor = 'white';
 
-                const color = settings.primaryColor || '#06BBFA';
-                const textColor = settings.textColor || 'white';
-                document.documentElement.style.setProperty('--initial-color', color);
-                document.documentElement.style.setProperty('--initial-text-color', textColor);
+            try {
+                const saved = localStorage.getItem('cafeTouchSettings');
+                if (saved) {
+                    const settings = JSON.parse(saved);
+                    if (settings && typeof settings === 'object') {
+                        color = settings.primaryColor || color;
+                        textColor = settings.textColor || textColor;
 
-                const themeMeta = document.getElementById('themeColorMeta');
-                if (themeMeta) themeMeta.setAttribute('content', color);
-
-                if (settings.themeMode === 'dark') {
-                    document.documentElement.classList.add('theme-dark');
-                } else if (settings.themeMode === 'light') {
-                    document.documentElement.classList.add('theme-light');
+                        if (settings.themeMode === 'dark') {
+                            document.documentElement.classList.add('theme-dark');
+                        } else if (settings.themeMode === 'light') {
+                            document.documentElement.classList.add('theme-light');
+                        }
+                    }
                 }
-            } else {
-                document.documentElement.style.setProperty('--initial-color', '#06BBFA');
-                document.documentElement.style.setProperty('--initial-text-color', 'white');
+            } catch (e) {
+                console.warn('Failed to parse initial settings from localStorage:', e);
             }
+
+            document.documentElement.style.setProperty('--initial-color', color);
+            document.documentElement.style.setProperty('--initial-text-color', textColor);
+
+            const themeMeta = document.getElementById('themeColorMeta');
+            if (themeMeta) themeMeta.setAttribute('content', color);
 
             if (("Notification" in window) && (Notification.permission === 'granted')) {
                 document.documentElement.style.setProperty('--notification-request-display', 'none');
@@ -113,22 +101,10 @@
             --theme-scheme: dark;
         }
 
-        #statusBarBg {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: max(env(safe-area-inset-top), 0px);
-            background-color: var(--initial-color, #06BBFA);
-            z-index: 10000;
-            pointer-events: none;
-            transition: background-color 0.3s ease;
-        }
-
         body {
             font-family: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
             margin: 0;
-            padding: calc(20px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));
+            padding: 20px;
             background: var(--color-background);
             color: var(--color-text);
             min-height: 100vh;
@@ -487,25 +463,6 @@
             }
         }
 
-        /* 環境別表示制御 */
-        .show-only-pc,
-        .show-only-pwa,
-        .show-only-mobile-browser {
-            display: none;
-        }
-
-        .is-pc .show-only-pc {
-            display: block;
-        }
-
-        .is-pwa .show-only-pwa {
-            display: block;
-        }
-
-        .is-mobile-browser .show-only-mobile-browser {
-            display: block;
-        }
-
         .time-tag button {
             background: none;
             border: none;
@@ -765,47 +722,10 @@
                 transform: translateY(0);
             }
         }
-
-        #sw-update-banner {
-            display: none;
-            position: fixed;
-            top: 20px;
-            left: 50%;
-            transform: translateX(-50%);
-            background: #FF4081;
-            /* めだつピンク！ */
-            color: white;
-            padding: 12px 24px;
-            border-radius: 50px;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-            z-index: 10000;
-            cursor: pointer;
-            font-weight: bold;
-            animation: slideDown 0.3s ease-out;
-            align-items: center;
-            justify-content: center;
-            gap: 10px;
-            white-space: nowrap;
-        }
-
-        @keyframes slideDown {
-            from {
-                top: -60px;
-                opacity: 0;
-            }
-
-            to {
-                top: 20px;
-                opacity: 1;
-            }
-        }
     </style>
 </head>
 
 <body>
-    <!-- ネイティブのステータスバー透過対策用背景 -->
-    <div id="statusBarBg"></div>
-
     <svg style="display: none;">
         <symbol id="icon-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
@@ -814,19 +734,14 @@
         </symbol>
     </svg>
 
-    <div id="sw-update-banner" onclick="location.reload(true)">
-        ✨ 最新版が利用可能です。こちらをタップして更新 🔄
-    </div>
-
     <div class="container">
         <h1>☕ カフェタッチリマインダー</h1>
 
         <div id="notificationStatus"
             class="notification-status notification-disabled show-only-when-notification-needed"
             style="cursor: pointer;" onclick="enableNotifications()">
-            ⚠️ ここをタップして通知を許可してください
+            ⚠️ ここをクリックして通知を許可してください
         </div>
-
 
         <div class="card">
             <div class="status">
@@ -911,7 +826,7 @@
             <button id="envGuideBtn" class="btn btn-secondary"
                 style="width: 100%; margin-bottom: 12px; font-size: 14px;"
                 onclick="document.getElementById('envGuideModal').style.display='flex'">
-                ご利用環境について（注意事項）
+                PCブラウザでのご利用について（注意事項）
             </button>
             <input type="checkbox" id="settingsToggle" class="settings-toggle">
             <label for="settingsToggle" class="toggle-label">⚙️ 設定を開く/閉じる</label>
@@ -945,61 +860,59 @@
                     <div class="help-text">「カフェタッチ完了」ボタンを押した際にも通知でお知らせします</div>
                 </div>
 
-                <div class="show-only-pc">
-                    <hr style="border: 0; border-top: 1px solid var(--color-border); margin: 8px 0;">
-                    <div class="setting-item">
-                        <div class="setting-row">
-                            <label for="notificationSoundInput"
-                                style="cursor: pointer; margin-bottom: 0;">通知時に音を鳴らす</label>
+                <hr style="border: 0; border-top: 1px solid var(--color-border); margin: 8px 0;">
+
+                <div class="setting-item">
+                    <div class="setting-row">
+                        <label for="notificationSoundInput"
+                            style="cursor: pointer; margin-bottom: 0;">通知時に音を鳴らす</label>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="notificationSoundInput" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="help-text">※OSやブラウザ側の通知設定が優先されます</div>
+                </div>
+
+                <hr style="border: 0; border-top: 1px solid var(--color-border); margin: 8px 0;">
+
+                <div class="setting-item" style="margin-top: 12px;">
+                    <div class="setting-row">
+                        <label for="requireInteractionInput"
+                            style="cursor: pointer; margin-bottom: 0;">通知を自動で消さない（クリックで完了）</label>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="requireInteractionInput">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="help-text">有効にすると、リマインド通知が画面に残り続けます。<br>通知をクリックすると「カフェタッチ完了」として処理されます。
+                    </div>
+
+                    <div id="preventFocusWrapper" style="margin-left: 24px; margin-top: 8px; margin-bottom: 8px;">
+                        <div id="preventFocusContainer" class="setting-row">
+                            <label for="preventFocusOnNotificationClickInput"
+                                style="cursor: pointer; margin-bottom: 0;">通知クリック時にウィンドウを開かない</label>
                             <label class="toggle-switch">
-                                <input type="checkbox" id="notificationSoundInput" checked>
+                                <input type="checkbox" id="preventFocusOnNotificationClickInput">
                                 <span class="slider"></span>
                             </label>
                         </div>
-                        <div class="help-text">※OSやブラウザ側の通知設定が優先されます</div>
+                        <div class="help-text">有効にすると、クリックしてもブラウザを最前面に表示しません</div>
                     </div>
+                </div>
 
-                    <hr style="border: 0; border-top: 1px solid var(--color-border); margin: 8px 0;">
+                <hr style="border: 0; border-top: 1px solid var(--color-border); margin: 8px 0;">
 
-                    <div class="setting-item" style="margin-top: 12px;">
-                        <div class="setting-row">
-                            <label for="requireInteractionInput"
-                                style="cursor: pointer; margin-bottom: 0;">通知を自動で消さない（クリックで完了）</label>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="requireInteractionInput" onchange="toggleFocusSetting()">
-                                <span class="slider"></span>
-                            </label>
-                        </div>
-                        <div class="help-text">有効にすると、リマインド通知が画面に残り続けます。<br>通知をクリックすると「カフェタッチ完了」として処理されます。
-                        </div>
-
-
-                        <div id="preventFocusWrapper" style="margin-left: 24px; margin-top: 8px; margin-bottom: 8px;">
-                            <div id="preventFocusContainer" class="setting-row">
-                                <label for="preventFocusOnNotificationClickInput"
-                                    style="cursor: pointer; margin-bottom: 0;">通知クリック時にウィンドウを開かない</label>
-                                <label class="toggle-switch">
-                                    <input type="checkbox" id="preventFocusOnNotificationClickInput">
-                                    <span class="slider"></span>
-                                </label>
-                            </div>
-                            <div class="help-text">有効にすると、クリックしてもブラウザを最前面に表示しません</div>
-                        </div>
+                <div class="setting-item" style="margin-top: 12px;">
+                    <div class="setting-row">
+                        <label for="showTitleTimerInput"
+                            style="cursor: pointer; margin-bottom: 0;">タブのタイトルに残り時間を表示する</label>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="showTitleTimerInput" checked>
+                            <span class="slider"></span>
+                        </label>
                     </div>
-
-                    <hr style="border: 0; border-top: 1px solid var(--color-border); margin: 8px 0;">
-
-                    <div class="setting-item" style="margin-top: 12px;">
-                        <div class="setting-row">
-                            <label for="showTitleTimerInput"
-                                style="cursor: pointer; margin-bottom: 0;">タブのタイトルに残り時間を表示する</label>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="showTitleTimerInput" checked>
-                                <span class="slider"></span>
-                            </label>
-                        </div>
-                        <div class="help-text">別のタブを見ていても状況を確認できます（分単位の表示）</div>
-                    </div>
+                    <div class="help-text">別のタブを見ていても状況を確認できます（分単位の表示）</div>
                 </div>
 
                 <hr style="border: 0; border-top: 1px solid var(--color-border); margin: 8px 0;">
@@ -1116,25 +1029,25 @@
                 <hr style="border: 0; border-top: 1px solid var(--color-border); margin: 24px 0;">
 
                 <div class="form-group">
-                    <label>カフェタッチのクールタイム（分）</label>
+                    <label for="cooldownInput">カフェタッチのクールタイム（分）</label>
                     <input type="number" id="cooldownInput" value="180" min="1" oninput="saveSettingsAndRecalculate()"
                         style="width: 120px;">
                     <div class="help-text">カフェタッチ後のクールタイム、次にタッチできるまでの時間（デフォルト: 180分 = 3時間）</div>
                 </div>
 
                 <div class="form-group">
-                    <label>カフェタッチにかかる時間（秒）</label>
+                    <label for="actionTimeInput">カフェタッチにかかる時間（秒）</label>
                     <input type="number" id="actionTimeInput" value="30" min="0" oninput="saveSettingsAndRecalculate()"
                         style="width: 120px;">
-                    <div class="help-text">カフェタッチの操作にかかる時間（デフォルト: 30秒）<br>通知からこの時間が経過すると自動で次の予定がセットされます
+                    <div class="help-text">カフェタッチの操作にかかる時間（デフォルト: 30秒、0秒設定可）<br>通知からこの時間が経過すると自動で次の予定がセットされます
                     </div>
                 </div>
 
-                <div class="form-group show-only-mobile">
-                    <label>通知を早める時間（秒）</label>
+                <div class="form-group">
+                    <label for="notificationAdvanceInput">通知を早める時間（秒）</label>
                     <input type="number" id="notificationAdvanceInput" value="0" min="0" max="120"
                         oninput="saveSettingsAuto()" style="width: 120px;">
-                    <div id="advanceHelpText" class="help-text">予定時刻から指定した時間早く通知を送ります</div>
+                    <div id="advanceHelpText" class="help-text">予定時刻より指定した秒数だけ早く通知を表示します（0〜120秒、デフォルト: 0秒）</div>
                 </div>
 
                 <hr style="border: 0; border-top: 1px solid var(--color-border); margin: 24px 0;">
@@ -1148,8 +1061,7 @@
                             🌙 おやすみタイム（通知保留）
                         </label>
                         <label class="toggle-switch">
-                            <input type="checkbox" id="sleepTimeEnabledInput"
-                                onchange="syncSleepTimeEnabled(this.checked); saveSettingsAndRecalculate()">
+                            <input type="checkbox" id="sleepTimeEnabledInput">
                             <span class="slider"></span>
                         </label>
                     </div>
@@ -1163,8 +1075,7 @@
                                 <label for="sleepTimeEnabledInputInner"
                                     style="font-size: 14px; font-weight: 500; cursor: pointer; margin-bottom: 0;">おやすみタイムを有効にする</label>
                                 <label class="toggle-switch">
-                                    <input type="checkbox" id="sleepTimeEnabledInputInner"
-                                        onchange="syncSleepTimeEnabled(this.checked); saveSettingsAndRecalculate()">
+                                    <input type="checkbox" id="sleepTimeEnabledInputInner">
                                     <span class="slider"></span>
                                 </label>
                             </div>
@@ -1190,8 +1101,7 @@
                                 <label for="sleepTimeNotifyOnEndInput"
                                     style="font-size: 14px; cursor: pointer; margin-bottom: 0;">保留した通知を受け取る</label>
                                 <label class="toggle-switch">
-                                    <input type="checkbox" id="sleepTimeNotifyOnEndInput" checked
-                                        onchange="toggleSleepTimeAutoUpdate(); saveSettingsAndRecalculate()">
+                                    <input type="checkbox" id="sleepTimeNotifyOnEndInput" checked>
                                     <span class="slider"></span>
                                 </label>
                             </div>
@@ -1202,8 +1112,7 @@
                                     <label for="sleepTimeAutoUpdateInput"
                                         style="font-size: 14px; cursor: pointer; margin-bottom: 0;">保留した通知後に次回タイマーを開始する</label>
                                     <label class="toggle-switch">
-                                        <input type="checkbox" id="sleepTimeAutoUpdateInput"
-                                            onchange="saveSettingsAndRecalculate()">
+                                        <input type="checkbox" id="sleepTimeAutoUpdateInput">
                                         <span class="slider"></span>
                                     </label>
                                 </div>
@@ -1247,30 +1156,19 @@
                     <h3 style="margin-top: 0;">操作説明</h3>
 
                     <div style="font-size: 14px; line-height: 1.5;">
-                        <p id="envGuideTopDescription">ブルーアーカイブのカフェタッチのタイミングを通知するリマインダーです。<br>
-                            PCブラウザでは「ローカル」で動作します。Androidでは野良アプリ版、iOSではPWA版を推奨します。</p>
+                        <p id="envGuideTopDescription">ブルーアーカイブのカフェタッチのタイミングを通知する、PCブラウザ専用リマインダーです。</p>
 
-                        <!-- スマホ環境用のお詫び文・環境ごとの違い -->
                         <div id="instructionNotice"
                             style="background: rgba(var(--color-teal-500-rgb), 0.05); border: 1px solid rgba(var(--color-teal-500-rgb), 0.3); padding: 12px; border-radius: 8px; margin: 16px 0; font-size: 13px; line-height: 1.5;">
                             <strong
                                 style="display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--color-border); padding-bottom: 8px; margin-bottom: 8px;">📖
-                                操作案内・各環境での注意事項</strong>
+                                PCブラウザでの注意事項</strong>
                             <ul
                                 style="margin: 8px 0 0 0; padding-left: 20px; color: var(--color-text-secondary); line-height: 1.6;">
                                 <li style="margin-bottom: 8px;">「通知を許可」していないと、通知が届きません。</li>
-                                <li style="margin-bottom: 8px;">
-                                    最も安定しているのはPCのブラウザ版です。Androidの場合はAndroid野良アプリ
-                                    (APK)、iPhoneやiPadではホーム画面に追加(PWA版)が通知を期待できるバージョンです。<br>
-                                    それ以外の環境(スマホでのブラウザやAndroidのPWA版など)では、通知が届かない可能性が高いです。ご了承ください。</li>
-                                <!-- JSで環境固有の案内をここに挿入 -->
+                                <li style="margin-bottom: 8px;">ローカル環境で動作するため、通知を受け取るにはこのタブを開いたままにしておいてください。</li>
                                 <li id="envGuideSettingsContent"
                                     style="list-style: none; margin-bottom: 0px; padding: 0;"></li>
-                                <li id="iosDelayNotice"
-                                    style="display: none; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--color-border);">
-                                    <strong>クラウド通知の遅延について</strong>:<br>
-                                    iOS / iPadOSではクラウド経由でPush通知を送るため、通知に遅れが生じます。
-                                </li>
                             </ul>
                         </div>
 
@@ -1287,15 +1185,7 @@
                         </p>
                     </div>
                 </div>
-                <!-- Android Native 限定: 手動アップデート確認 -->
-                <div id="manualAppUpdateWrapper"
-                    style="display: none; width: 100%; justify-content: center; margin-top: 8px;">
-                    <button class="btn btn-secondary"
-                        style="width: auto; padding: 10px 24px; margin-bottom: 0; display: flex; align-items: center; gap: 8px;"
-                        onclick="manualCheckNativeAppUpdate()">
-                        🔄 アプリのアップデートを確認
-                    </button>
-                </div>
+
                 <div
                     style="margin-top: 32px; border-top: 1px solid var(--color-border); padding-top: 16px; text-align: center;">
                     <button class="btn-text" style="color: #c0152f; font-size: 13px;" onclick="resetApp()">⚠️
@@ -1311,19 +1201,18 @@
             </div>
         </div>
 
-        <div class="footer-note show-only-pc">💡 通知を受け取るには、このタブを開いたままにしておいてください</div>
+        <div class="footer-note">💡 通知を受け取るには、このタブを開いたままにしておいてください</div>
     </div>
 
-    <!-- 環境ごとの注意事項モーダル -->
+    <!-- ご利用環境についての注意事項モーダル -->
     <div id="envGuideModal"
         style="display: none; position: fixed; inset: 0; background-color: rgba(0,0,0,0.5); z-index: 9999; justify-content: center; align-items: center; padding: 16px;">
         <div class="card"
             style="width: 100%; max-width: 500px; max-height: 90vh; overflow-y: auto; margin: 0; position: relative;">
             <h2 id="envGuideModalTitle"
                 style="margin-top: 0; font-size: 18px; border-bottom: 1px solid var(--color-border); padding-bottom: 12px;">
-                ご利用環境について</h2>
+                PCブラウザでのご利用について</h2>
 
-            <!-- JSで環境固有の案内をここに挿入 -->
             <div id="envGuideModalContent" style="font-size: 14px; line-height: 1.6; color: var(--color-text);">
             </div>
 
@@ -1351,14 +1240,9 @@
             <div id="creditsContent" style="font-size: 14px; line-height: 1.6; color: var(--color-text);">
                 <p>このプロジェクトで使用している主なライブラリとアセットです。</p>
                 <hr style="border: 0; border-top: 1px solid var(--color-border); margin: 16px 0;">
-                <h3 style="font-size: 16px; margin-bottom: 8px;">Libraries</h3>
+                <h3 style="font-size: 16px; margin-bottom: 8px;">Libraries (Development / Testing)</h3>
                 <ul style="padding-left: 20px;">
-                    <li><strong>Capacitor</strong> (MIT)</li>
-                    <li><strong>esbuild</strong> (MIT)</li>
                     <li><strong>Playwright</strong> (Apache-2.0)</li>
-                    <li><strong>dotenv</strong> (BSD-2-Clause)</li>
-                    <li><strong>Electron</strong> (MIT)</li>
-                    <li><strong>Web-Push</strong> (MIT)</li>
                 </ul>
                 <h3 style="font-size: 16px; margin-bottom: 8px; margin-top: 16px;">Assets</h3>
                 <ul style="padding-left: 20px;">
@@ -1383,10 +1267,12 @@
                 if (btn) btn.style.display = 'none';
             }
         }
+
+        // --- アプリ状態 ---
         let fixedTimes = [];
         let cooldownMinutes = 180;
         let actionTimeSeconds = 30;
-        let notificationAdvanceSeconds = 10;
+        let notificationAdvanceSeconds = 0;
         let sleepTimeEnabled = false;
         let sleepTimeStart = '';
         let sleepTimeEnd = '';
@@ -1394,154 +1280,6 @@
         let sleepTimeAutoUpdate = false;
         let isDelayedBySleepTime = false;
 
-        // --- Web Push Settings ---
-        const VAPID_PUBLIC_KEY = 'BDhsA4_i9Dd6zh0p0QoGCL-tyXG1rTbmqz_1-l3KE0qtViJ01pS25EDZeaBGn0jnDR2YLTezFHX8qFcEPBNI4Lg';
-        const WORKER_URL = 'https://cafe-push-worker.laid-tiles.workers.dev'; // デプロイ済みのWorker URL
-        const MAX_WORKER_DELAY_SECONDS = 86400;
-
-        async function requestWorker(path, options) {
-            const response = await fetch(`${WORKER_URL}${path}`, options);
-            if (!response.ok) {
-                const errorText = await response.text();
-                const detail = errorText.trim() || response.statusText || 'HTTP error';
-                throw new Error(`Worker ${path} failed (${response.status}): ${detail}`);
-            }
-            return response;
-        }
-
-        function urlBase64ToUint8Array(base64String) {
-            const padding = '='.repeat((4 - base64String.length % 4) % 4);
-            const base64 = (base64String + padding).replace(/\-/g, '+').replace(/_/g, '/');
-            const rawData = window.atob(base64);
-            const outputArray = new Uint8Array(rawData.length);
-            for (let i = 0; i < rawData.length; ++i) {
-                outputArray[i] = rawData.charCodeAt(i);
-            }
-            return outputArray;
-        }
-
-
-
-        function getNotificationSettings() {
-            if (isMobile) {
-                // モバイル環境では常にOSにポップアップや振動を委ねるため、余計なフラグを送らない
-                return {
-                    requireInteraction: false,
-                };
-            }
-            return {
-                requireInteraction: document.getElementById('requireInteractionInput')?.checked || false,
-            };
-        }
-
-        let syncScheduleTimeout = null;
-
-        function debouncedSyncScheduleToWorker(targetDate) {
-            if (syncScheduleTimeout) {
-                clearTimeout(syncScheduleTimeout);
-            }
-            syncScheduleTimeout = setTimeout(() => {
-                syncScheduleTimeout = null;
-                syncScheduleToWorker(targetDate);
-            }, 2000);
-        }
-
-        // ページが隠れた（閉じられた、バックグラウンドに行った）時に未送信のスケジュールがあれば即座に送信する
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'hidden' && syncScheduleTimeout) {
-                clearTimeout(syncScheduleTimeout);
-                syncScheduleTimeout = null;
-                if (isMobile && nextNotificationTime) {
-                    syncScheduleToWorker(nextNotificationTime);
-                }
-            }
-        });
-
-        function getNextWorkerAutoUpdateDelay(targetDate, nowMilliseconds) {
-            if (!autoUpdateNext) return null;
-
-            const completionTime = new Date(targetDate.getTime() + actionTimeSeconds * 1000);
-            const cooldownEnd = new Date(completionTime.getTime() + cooldownMinutes * 60 * 1000);
-            const nextFixed = getNextFixedTime(completionTime);
-            const nextTarget = nextFixed && nextFixed < cooldownEnd ? nextFixed : cooldownEnd;
-            return Math.floor((nextTarget.getTime() - nowMilliseconds) / 1000) - notificationAdvanceSeconds;
-        }
-
-        async function syncScheduleToWorker(targetDate) {
-            if (!targetDate) return;
-            const now = new Date().getTime();
-            // 前倒し秒を適用：予定時刻の advance Seconds 前に通知が届くように delaySeconds を短縮する
-            const rawDelay = Math.floor((targetDate.getTime() - now) / 1000);
-            const delaySeconds = Math.max(0, rawDelay - notificationAdvanceSeconds);
-
-            // 過去の場合は不要
-            if (rawDelay <= 0) return;
-
-            const subStr = localStorage.getItem('pushSubscription');
-            if (!subStr) return;
-            const subscription = JSON.parse(subStr);
-
-            const settings = getNotificationSettings();
-
-            // 自動チェーンの次回遅延も事前に検証し、Worker側でチェーンが途切れる状態を登録しない。
-            if (!window.isNativePlatform) {
-                const nextAutoUpdateDelay = getNextWorkerAutoUpdateDelay(targetDate, now);
-                if (nextAutoUpdateDelay !== null && (
-                    !Number.isFinite(nextAutoUpdateDelay) ||
-                    nextAutoUpdateDelay < 0 ||
-                    nextAutoUpdateDelay > MAX_WORKER_DELAY_SECONDS
-                )) {
-                    const error = new Error(
-                        `Worker auto-update delaySeconds must be between 0 and ${MAX_WORKER_DELAY_SECONDS} seconds`,
-                    );
-                    console.error('Worker Sync Failed:', error);
-                    alert(`自動更新の通知スケジュールを登録できません。${error.message}`);
-                    return;
-                }
-            }
-
-            if (!Number.isFinite(delaySeconds) || delaySeconds < 0 || delaySeconds > MAX_WORKER_DELAY_SECONDS) {
-                const error = new Error(
-                    `Worker /schedule delaySeconds must be between 0 and ${MAX_WORKER_DELAY_SECONDS} seconds`,
-                );
-                console.error('Worker Sync Failed:', error);
-                alert(`通知スケジュールを登録できません。${error.message}`);
-                return;
-            }
-
-            try {
-                await requestWorker('/schedule', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        subscription,
-                        delaySeconds,
-                        payload: {
-                            title: remindTitle,
-                            body: remindBody,
-                            requireInteraction: settings.requireInteraction,
-                            enableVibration: settings.enableVibration
-                        },
-                        // 自動次回登録用パラメータ（Worker側で次のスケジュールを自動投入する）
-                        autoUpdate: autoUpdateNext,
-                        cooldownMinutes: cooldownMinutes,
-                        actionTimeSeconds: actionTimeSeconds,
-                        advanceSeconds: notificationAdvanceSeconds,
-                        fixedTimes: fixedTimes,
-                        // おやすみタイム
-                        sleepTimeEnabled: sleepTimeEnabled && sleepTimeStart && sleepTimeEnd && (sleepTimeStart !== sleepTimeEnd),
-                        sleepTimeStart: sleepTimeStart,
-                        sleepTimeEnd: sleepTimeEnd,
-                        sleepTimeNotifyOnEnd: sleepTimeNotifyOnEnd,
-                        sleepTimeAutoUpdate: sleepTimeAutoUpdate
-                    })
-                });
-                console.log('Worker Sync: Scheduled in', delaySeconds, 'seconds (autoUpdate:', autoUpdateNext, ', advance:', notificationAdvanceSeconds, ')');
-            } catch (e) {
-                console.error('Worker Sync Failed:', e);
-            }
-        }
-        // -------------------------
         let notifyOnComplete = false;
         let notificationSound = true;
         let requireInteraction = false;
@@ -1549,80 +1287,69 @@
         let preventSleep = true;
         let showTitleTimer = true;
         let autoUpdateNext = true;
-        let muteNotifications = false; // 通知ミュート状態
+        let muteNotifications = false;
         let themeMode = 'system';
         let nextNotificationTime = null;
         let lastNotifiedTime = null;
         let lastCompletedTime = null;
         let pendingAutoUpdateTime = null;
         let isDelayedNotification = false;
-        let enableVibration = true; // PWA向け：振動設定
 
         let remindTitle = "カフェタッチの時間です！";
         let remindBody = "カフェタッチを忘れずに♪";
         let completeTitle = "カフェタッチ完了！";
 
-        let notificationPermission = false;
         let lastScheduledSource = 'fixed';
         let primaryColor = '#06BBFA';
         let textColor = 'white';
 
+        let retroactiveBaseTime = null;
+        let worker = null;
 
-        const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-        const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
-        const isAndroid = /Android/i.test(navigator.userAgent);
-        let hasPushPermission = false;
-        let pwaInstallPrompt = null;
-        let isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
-
-        // 関数化して呼び出し時に最新状態を取得するように変更
-        const isNativeOS = () => !!window.Capacitor?.isNativePlatform();
-
-        // Capacitor Plugins の取得も動的に行う
-        const getLocalNotifications = () => window.Capacitor?.Plugins?.LocalNotifications;
-        const getApp = () => window.Capacitor?.Plugins?.App;
-        const getDialog = () => window.Capacitor?.Plugins?.Dialog;
-        const getBrowser = () => window.Capacitor?.Plugins?.Browser;
-
-        // Edge判定: PC版は Edg/、Android版は EdgA/ を使うのでスラッシュなしで両方キャッチ
-        const isEdge = /Edg/i.test(navigator.userAgent);
-        // Chrome判定 (EdgeはChromeのUAも持つので除外)
-        const isChrome = /Chrome\//i.test(navigator.userAgent) && !isEdge;
-
-        // PWAインストールボタン（Chrome Android 限定）
-        let _pwaInstallPrompt = null;
-        const _pwaInstallBtn = document.getElementById('pwaInstallBtn');
-
-        // beforeinstallprompt は Chrome(Android) のみ発火する
-        // isEdge / isIOS / isStandalone のときはリスナーを無視またはボタンを出さない
-        window.addEventListener('beforeinstallprompt', (e) => {
-            if (isStandalone || isEdge || isIOS) return; // 対象外は無視
-            e.preventDefault();
-            _pwaInstallPrompt = e;
-            if (_pwaInstallBtn) _pwaInstallBtn.style.display = 'block';
-        });
-
-        if (_pwaInstallBtn) {
-            _pwaInstallBtn.addEventListener('click', async () => {
-                if (!_pwaInstallPrompt) return;
-                _pwaInstallPrompt.prompt();
-                const { outcome } = await _pwaInstallPrompt.userChoice;
-                if (outcome === 'accepted') {
-                    _pwaInstallPrompt = null;
-                    _pwaInstallBtn.style.display = 'none';
-                }
-            });
+        // --- 設定値の正規化・純粋ヘルパー ---
+        function clampNotificationAdvanceSeconds(value) {
+            if (value === '' || value === null || value === undefined) return 0;
+            const num = Number(value);
+            if (!Number.isFinite(num)) return 0;
+            return Math.min(120, Math.max(0, Math.trunc(num)));
         }
 
-        window.addEventListener('appinstalled', () => {
-            _pwaInstallPrompt = null;
-            if (_pwaInstallBtn) _pwaInstallBtn.style.display = 'none';
-        });
+        function normalizeCooldownMinutes(value, fallback = 180) {
+            const num = Number(value);
+            if (!Number.isFinite(num) || num < 1) return fallback;
+            return Math.trunc(num);
+        }
 
-        // iOS/iPadOS向け: インストールボタンが使えないので共有経由の手順を案内
-        if (isIOS && !isStandalone && !isNativeOS()) {
-            const iosGuide = document.getElementById('iosInstallGuide');
-            if (iosGuide) iosGuide.style.display = 'block';
+        function normalizeActionTimeSeconds(value, fallback = 30) {
+            if (value === '' || value === null || value === undefined) return fallback;
+            const num = Number(value);
+            if (!Number.isFinite(num) || num < 0) return fallback;
+            return Math.trunc(num);
+        }
+
+        function parseStoredDate(value) {
+            if (!value) return null;
+            const d = new Date(value);
+            return Number.isNaN(d.getTime()) ? null : d;
+        }
+
+        function parseTimeString(value) {
+            if (typeof value !== 'string') return null;
+            const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
+            if (!match) return null;
+            const hours = Number(match[1]);
+            const minutes = Number(match[2]);
+            if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+            return { hours, minutes };
+        }
+
+        function formatNextNotificationText(date) {
+            if (date instanceof Date && !Number.isNaN(date.getTime())) {
+                return `>> ${formatTime(date)}`;
+            }
+            return (sleepTimeEnabled && !sleepTimeNotifyOnEnd)
+                ? '次回未設定（おやすみタイム中）'
+                : '次回未設定';
         }
 
         function updateEnvironmentGuide() {
@@ -1630,12 +1357,6 @@
             const modalTitle = document.getElementById('envGuideModalTitle');
             const modalContent = document.getElementById('envGuideModalContent');
             const settingsContent = document.getElementById('envGuideSettingsContent');
-            const topDescContent = document.getElementById('envGuideTopDescription');
-            const iosDelayNotice = document.getElementById('iosDelayNotice');
-
-            if (iosDelayNotice) {
-                iosDelayNotice.style.display = isIOS ? 'list-item' : 'none';
-            }
 
             if (!btn || !modalContent || !settingsContent) return;
 
@@ -1645,84 +1366,25 @@
                 btn.style.display = 'block';
             }
 
-            let envName = "PCブラウザ";
-            let htmlDesc = "";
+            const htmlDesc = `
+                <div style="margin-bottom: 8px;">
+                    <strong>💻 [PCブラウザでのご利用について]</strong><br>
+                    このアプリはPCブラウザのローカル環境で動作します。通知を受け取るには、ブラウザの通知を許可し、このタブを開いたままにしておいてください。
+                </div>
+                <div style="margin-top: 8px; padding: 8px 12px; background: rgba(var(--color-teal-500-rgb), 0.08); border-radius: 6px; font-size: 13px;">
+                    <strong>⚡ タブの省電力・スリープ対策</strong><br>
+                    ブラウザのメモリセーバーやスリープタブ機能によってこのタブが休止されると、通知が遅れる場合があります。<br>
+                    安定して通知を受け取るには、ブラウザの設定から当サイトを休止除外リストに追加することをおすすめします。
+                </div>`;
 
-            if (isIOS) {
-                if (isStandalone || isNativeOS()) {
-                    // 基本的にiOSのNativeOSビルドは非推奨だがCapacitor化の可能性を考慮しPWA同等に
-                    envName = "iOS / iPadOS PWA";
-                    htmlDesc = `
-                        <div style="margin-bottom: 8px;">
-                            <strong>📱 [${envName} をご利用の方]</strong><br>
-                            通知バナー（画面上部への通知）やサウンドの設定はデバイス側の設定変更で行えます。「設定」アプリ ＞ 「通知」 ＞ 当アプリを選んで、通知バナーやサウンドをONにしてください。
-                        </div>`;
-                } else {
-                    envName = "iOS / iPadOS ブラウザ";
-                    htmlDesc = `
-                        <div style="margin-bottom: 8px;">
-                            <strong>📱 [${envName} をご利用の方]</strong><br>
-                            「ホーム画面に追加」を行わないと通知が届きません。画面下部の…ボタン > 共有ボタン > その他から「ホーム画面に追加」を選んでからご利用ください。iPadの場合は右上の共有ボタンから「ホーム画面に追加」を選んでからご利用ください。
-                        </div>`;
-                }
-            } else if (isAndroid) {
-                if (isNativeOS()) {
-                    envName = "Android 野良アプリ版 (APK)";
-                    htmlDesc = `
-                        <div style="padding-top: 8px;">
-                            <strong>🤖 [${envName} をご利用の方]</strong><br>
-                            1度テスト通知を送ってからデバイス側の「設定」アプリ ＞ 「アプリ」 ＞ 当アプリ ＞ 「通知」 ＞ 「その他」からポップアップやバイブレーションを任意で変更してください。<br>通知が許可されていない場合も同様に変更してください。
-                            <div style="margin-top: 8px; padding: 8px 12px; background: rgba(var(--color-teal-500-rgb), 0.08); border-radius: 6px; font-size: 13px;">
-                                <strong>⚡ バッテリー最適化の除外（重要）</strong><br>
-                                通知の安定性を上げるためにバッテリー最適化を「制限なし」に設定してください。<br>
-                                「設定」アプリ > 「アプリ」 > 「当アプリ」 > 「アプリのバッテリー使用量」 > 「バックグラウンドでの使用の許可」 > 「制限なし」<br>
-                                <span style="color: var(--color-text-secondary);">※端末のメーカーにより設定パスが異なる場合があります</span>
-                            </div>
-                        </div>`;
-                } else {
-                    envName = "Android ブラウザ / PWA";
-                    htmlDesc = `
-                        <div style="margin-bottom: 8px;">
-                            <strong>🤖 [${envName} をご利用の方]</strong><br>
-                            Androidでは、ブラウザやホーム画面に追加状態のままだと、OSの省電力機能（Dozeモード）等でバックグラウンド通知が正常に行えません。<br>
-                            通知を受け取るには「野良アプリ版（APK）」をご利用ください。<br>
-                            <a href="https://github.com/sengakoji/cafetouch-reminder/releases/latest" target="_blank" style="color: var(--color-teal-500); text-decoration: underline; display: inline-block; margin-top: 4px;">📥 ここからAPKをダウンロードしてインストールしてください</a><br>
-                            <span style="font-size: 12px; color: var(--color-text-secondary);">※「このアプリはGoogle Playでの配信を行っておらず、直接提供しています。そのため、インストール時に「提供元不明のアプリ」という警告が表示されます。</span>
-                        </div>`;
-                }
-            } else {
-                // PCBrowser
-                htmlDesc = `
-                    <div style="margin-bottom: 8px;">
-                        <strong>💻 [PCブラウザ をご利用の方]</strong><br>
-                        PCブラウザ版は最も安定して動作します。ブラウザを開いたままにしておくことで、ローカル環境で正確な時間に通知が届きます。
-                    </div>`;
-            }
-
-            btn.textContent = `${envName} でのご利用について（注意事項）`;
-            if (modalTitle) modalTitle.textContent = `${envName} でのご利用について`;
+            btn.textContent = 'PCブラウザでのご利用について（注意事項）';
+            if (modalTitle) modalTitle.textContent = 'PCブラウザでのご利用について';
             modalContent.innerHTML = htmlDesc;
-            settingsContent.innerHTML = htmlDesc.replace(/margin-bottom: 8px;/g, 'margin-bottom: 8px; padding-top: 8px; border-top: 1px dashed var(--color-border);');
-
-            if (topDescContent) {
-                topDescContent.innerHTML = `PCブラウザでは「ローカル」で動作します。Androidでは野良アプリ版、iOSではPWA版を推奨します。<br>
-                 <span style="color:var(--color-teal-600); font-weight:bold;">現在の環境：${envName}</span>`;
-            }
-
-            const manualUpdateWrapper = document.getElementById('manualAppUpdateWrapper');
-            if (manualUpdateWrapper) {
-                if (isNativeOS()) {
-                    manualUpdateWrapper.style.display = 'flex';
-                } else {
-                    manualUpdateWrapper.style.display = 'none';
-                }
-            }
+            settingsContent.innerHTML = htmlDesc.replace(
+                'margin-bottom: 8px;',
+                'margin-bottom: 8px; padding-top: 8px; border-top: 1px dashed var(--color-border);'
+            );
         }
-
-        let retroactiveBaseTime = null;
-
-        let worker = null;
-        let mainInterval = null;
 
         const workerCode = `
             let timer = null;
@@ -1743,10 +1405,6 @@
                 worker.terminate();
                 worker = null;
             }
-            if (mainInterval) {
-                clearInterval(mainInterval);
-                mainInterval = null;
-            }
 
             const blob = new Blob([workerCode], { type: 'application/javascript' });
             const objectUrl = URL.createObjectURL(blob);
@@ -1761,21 +1419,31 @@
         }
 
         function loadSettings() {
-            const saved = localStorage.getItem('cafeTouchSettings');
-            if (saved) {
-                const settings = JSON.parse(saved);
+            let settings = null;
+            try {
+                const saved = localStorage.getItem('cafeTouchSettings');
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (parsed && typeof parsed === 'object') {
+                        settings = parsed;
+                    }
+                }
+            } catch (e) {
+                console.warn('Failed to parse cafeTouchSettings from localStorage. Falling back to defaults:', e);
+            }
 
-                fixedTimes = settings.fixedTimes || [];
+            if (settings) {
+                fixedTimes = Array.isArray(settings.fixedTimes) ? settings.fixedTimes : [];
                 primaryColor = settings.primaryColor || '#06BBFA';
                 textColor = settings.textColor || 'white';
-                cooldownMinutes = settings.cooldownMinutes || 180;
-                actionTimeSeconds = settings.actionTimeSeconds || 30;
-                notificationAdvanceSeconds = settings.notificationAdvanceSeconds !== undefined ? settings.notificationAdvanceSeconds : 10;
+                cooldownMinutes = normalizeCooldownMinutes(settings.cooldownMinutes, 180);
+                actionTimeSeconds = normalizeActionTimeSeconds(settings.actionTimeSeconds, 30);
+                notificationAdvanceSeconds = clampNotificationAdvanceSeconds(settings.notificationAdvanceSeconds);
                 notifyOnComplete = settings.notifyOnComplete || false;
                 notificationSound = settings.notificationSound !== undefined ? settings.notificationSound : true;
                 requireInteraction = settings.requireInteraction !== undefined ? settings.requireInteraction : false;
                 preventFocusOnNotificationClick = settings.preventFocusOnNotificationClick !== undefined ? settings.preventFocusOnNotificationClick : false;
-                preventSleep = true; // 常に有効化
+                preventSleep = true;
                 showTitleTimer = settings.showTitleTimer !== undefined ? settings.showTitleTimer : true;
                 autoUpdateNext = settings.autoUpdateNext !== undefined ? settings.autoUpdateNext : true;
                 muteNotifications = settings.muteNotifications !== undefined ? settings.muteNotifications : false;
@@ -1785,10 +1453,10 @@
                 sleepTimeEnd = settings.sleepTimeEnd || '';
                 sleepTimeNotifyOnEnd = settings.sleepTimeNotifyOnEnd !== undefined ? settings.sleepTimeNotifyOnEnd : true;
                 sleepTimeAutoUpdate = settings.sleepTimeAutoUpdate || false;
-                nextNotificationTime = settings.nextNotificationTime ? new Date(settings.nextNotificationTime) : null;
-                lastNotifiedTime = settings.lastNotifiedTime ? new Date(settings.lastNotifiedTime) : null;
-                lastCompletedTime = settings.lastCompletedTime ? new Date(settings.lastCompletedTime) : null;
-                pendingAutoUpdateTime = settings.pendingAutoUpdateTime ? new Date(settings.pendingAutoUpdateTime) : null;
+                nextNotificationTime = parseStoredDate(settings.nextNotificationTime);
+                lastNotifiedTime = parseStoredDate(settings.lastNotifiedTime);
+                lastCompletedTime = parseStoredDate(settings.lastCompletedTime);
+                pendingAutoUpdateTime = parseStoredDate(settings.pendingAutoUpdateTime);
                 isDelayedNotification = settings.isDelayedNotification || false;
 
                 remindTitle = settings.remindTitle || "カフェタッチの時間です！";
@@ -1796,57 +1464,12 @@
                 completeTitle = settings.completeTitle || "カフェタッチ完了！";
 
                 lastScheduledSource = settings.lastScheduledSource || 'fixed';
-                enableVibration = settings.enableVibration !== undefined ? settings.enableVibration : true;
-                enableVibration = settings.enableVibration !== undefined ? settings.enableVibration : true;
                 isDelayedBySleepTime = settings.isDelayedBySleepTime || false;
-            }
-
-            // 環境別クラスの付外
-            document.body.classList.remove('is-pc', 'is-pwa', 'is-mobile-browser');
-            if (isStandalone) {
-                document.body.classList.add('is-pwa');
-            } else if (isMobile) {
-                document.body.classList.add('is-mobile-browser');
             } else {
-                document.body.classList.add('is-pc');
-            }
-
-            // OS別誘導パスの適用
-            const osPathText = document.getElementById('pwaOSPathText');
-            if (osPathText) {
-                osPathText.textContent = isIOS ? '[設定] > [通知] > [カフェタッチ]' : '[設定] > [アプリ] > [カフェタッチ] > [通知] > [全般]';
-            }
-
-            // iOS向け: 「ポップアップ」→「通知バナー」に書き換え
-            const pwaNotifDesc = document.getElementById('pwaNotifDesc');
-            if (pwaNotifDesc && isIOS) {
-                pwaNotifDesc.textContent = '通知バナー（画面上部への通知）やサウンドを有効にするには、OS側の設定変更が必要です。';
-            }
-            const pwaGuidePath = document.getElementById('pwaGuidePath');
-            if (pwaGuidePath && isIOS) {
-                // iOS向けの案内文末尾を「通知バナー」に対応した表現へ変更
-                const guideEnd = pwaGuidePath.querySelector('span:not(#pwaOSPathText)');
-                if (!guideEnd) {
-                    // テキストノードを書き換え（最後のテキスト部分）
-                    const nodes = pwaGuidePath.childNodes;
-                    for (let i = nodes.length - 1; i >= 0; i--) {
-                        if (nodes[i].nodeType === Node.TEXT_NODE && nodes[i].textContent.trim()) {
-                            nodes[i].textContent = 'から通知バナー、サウンドをオンにしてください';
-                            break;
-                        }
-                    }
-                }
-            }
-
-            // 振動設定の表示制御 (iOS PWAでは非表示)
-            const vibContainer = document.getElementById('pwaVibrationContainer');
-            if (vibContainer) {
-                vibContainer.style.display = (isIOS && isStandalone) ? 'none' : 'block';
-            }
-
-
-            if (!saved) {
                 fixedTimes = ['04:00', '16:00'];
+                cooldownMinutes = 180;
+                actionTimeSeconds = 30;
+                notificationAdvanceSeconds = 0;
             }
 
             document.getElementById('cooldownInput').value = cooldownMinutes;
@@ -1880,7 +1503,7 @@
             const themeRadio = document.querySelector(`input[name="themeMode"][value="${themeMode}"]`);
             if (themeRadio) themeRadio.checked = true;
 
-            toggleFocusSetting(); // UI状態の初期化
+            toggleFocusSetting();
             updateFixedTimesList();
             updateTimerSystem();
             applyPrimaryColor();
@@ -1888,53 +1511,25 @@
             updateMuteUI();
             updateEnvironmentGuide();
 
-            // ネイティブアプリ特有のアップデート通知処理
-            if (isNativeOS()) {
-                checkNativeAppUpdate();
-
-                // 通知タップ時に自動で次のスケジュールを再予約する（原因⑧対策）
-                const LocalNotifications = getLocalNotifications();
-                const App = getApp();
-
-                if (LocalNotifications) {
-                    LocalNotifications.addListener('localNotificationActionPerformed', (notification) => {
-                        console.log('Native notification tapped, rescheduling...', notification);
-                        const id = notification?.notification?.id;
-                        if (typeof id === 'number' && id >= 1 && id <= 200) {
-                            recalculateNextNotificationTime();
-                        }
-                    });
-
-                    // 起動時に既存の通知をクリア
-                    LocalNotifications.removeAllDeliveredNotifications().catch(e => console.error(e));
-                }
-
-                // 復帰時（バックグラウンドから戻った時）に通知をクリア
-                if (App) {
-                    App.addListener('appStateChange', ({ isActive }) => {
-                        if (isActive && LocalNotifications) {
-                            LocalNotifications.removeAllDeliveredNotifications().catch(e => console.error(e));
-                        }
-                    });
-                }
-            }
-
             if (nextNotificationTime && nextNotificationTime < new Date()) {
                 updateTimerLogic(true);
             } else if (!nextNotificationTime) {
                 recalculateNextNotificationTime();
+            } else {
+                updateTimerLogic(true);
             }
         }
 
         function saveSettings() {
-            cooldownMinutes = parseInt(document.getElementById('cooldownInput').value) || 180;
-            actionTimeSeconds = parseInt(document.getElementById('actionTimeInput').value) || 0;
-            notificationAdvanceSeconds = parseInt(document.getElementById('notificationAdvanceInput')?.value) || 0;
+            cooldownMinutes = normalizeCooldownMinutes(document.getElementById('cooldownInput').value, 180);
+            actionTimeSeconds = normalizeActionTimeSeconds(document.getElementById('actionTimeInput').value, 0);
+            notificationAdvanceSeconds = clampNotificationAdvanceSeconds(document.getElementById('notificationAdvanceInput')?.value);
             notifyOnComplete = document.getElementById('notifyOnCompleteInput').checked;
             notificationSound = document.getElementById('notificationSoundInput').checked;
             requireInteraction = document.getElementById('requireInteractionInput').checked;
             preventFocusOnNotificationClick = document.getElementById('preventFocusOnNotificationClickInput').checked;
-            preventSleep = true; // 常に保存
+            preventSleep = true;
+            showTitleTimer = document.getElementById('showTitleTimerInput').checked;
             autoUpdateNext = document.getElementById('autoUpdateNextInput').checked;
 
             remindTitle = document.getElementById('remindTitleInput').value || "カフェタッチの時間です！";
@@ -1966,66 +1561,9 @@
                 isDelayedNotification,
                 remindTitle, remindBody, completeTitle,
                 lastScheduledSource, primaryColor, textColor,
-                enableVibration, isDelayedBySleepTime
+                isDelayedBySleepTime
             };
             localStorage.setItem('cafeTouchSettings', JSON.stringify(settings));
-
-            // モバイルの場合、設定変更を即座に Worker 側のスケジュールにも反映させる(デバウンス処理)
-            if (isMobile && nextNotificationTime) {
-                if (window.isNativePlatform) {
-                    syncScheduleToNative(nextNotificationTime);
-                } else {
-                    debouncedSyncScheduleToWorker(nextNotificationTime);
-                }
-            }
-        }
-
-        async function checkNotificationPermissionManual() {
-            let lines = ['【通知診断レポート】\n'];
-
-            // 1. 通知権限
-            const perm = Notification.permission;
-            const permOk = perm === 'granted';
-            lines.push(`${permOk ? '✅' : '❌'} 通知権限: ${perm}${permOk ? '（OK）' : '（NG）'}`);
-
-            if (isMobile && 'serviceWorker' in navigator) {
-                // 2. Push購読構造
-                let subOk = false;
-                try {
-                    const reg = await navigator.serviceWorker.ready;
-                    const sub = await reg.pushManager.getSubscription();
-                    subOk = !!sub;
-                    lines.push(`${subOk ? '✅' : '❌'} プッシュ購読: ${subOk ? 'あり（OK）' : 'なし — 通知許可ボタンから再登録してください'}`);
-                } catch (e) {
-                    lines.push(`❌ プッシュ購読: 取得エラー`);
-                }
-
-                // 3. Service Worker
-                const reg2 = await navigator.serviceWorker.getRegistration();
-                const swOk = !!reg2;
-                lines.push(`${swOk ? '✅' : '❌'} Service Worker: ${swOk ? '登録済み（OK）' : '未登録 — ページを再読み込みしてください'}`);
-
-                // 4. PWAモード
-                lines.push(`${isStandalone ? '✅' : '❗'} PWA(ホーム画面起動): ${isStandalone ? 'Yes（OK）' : 'No'}`);
-
-                // 5. OSの通知設定(Web APIでは取得不可)
-                lines.push(`❓ OS通知設定: 取得不可（WebAPIからは参照できません）`);
-
-                // 6. 振動設定の診断
-                lines.push('');
-                lines.push(`💡 ポップアップや振動のオン/オフは、OS側の設定で制御されます`);
-                if (isIOS) {
-                    lines.push(`   [設定] > [通知] > [カフェタッチ]`);
-                } else {
-                    lines.push(`   [設定] > [アプリ] > [カフェタッチ] > [通知]`);
-                }
-
-                if (!permOk) {
-                    lines.push(`\n⚠️ 通知権限が必要です。下の「通知を許可する」ボタンを押してください。`);
-                }
-            }
-
-            alert(lines.join('\n'));
         }
 
         function saveSettingsAuto() {
@@ -2035,127 +1573,6 @@
         function saveSettingsAndRecalculate() {
             saveSettings();
             recalculateNextNotificationTime();
-        }
-
-        async function checkNativeAppUpdate() {
-            const App = getApp();
-            const Dialog = getDialog();
-            const Browser = getBrowser();
-            if (!App || !Dialog || !Browser) return;
-
-            try {
-                // 1日に1回だけチェックする (API制限回避)
-                const lastCheck = localStorage.getItem('lastUpdateCheckDate');
-                const today = new Date().toDateString();
-                if (lastCheck === today) return;
-
-                // 現在のアプリバージョンを取得
-                const info = await App.getInfo();
-                const currentVersion = info.version; // e.g. "1.0.0"
-
-                // GitHub APIから最新のリリース情報を取得
-                const response = await fetch('https://api.github.com/repos/sengakoji/cafetouch-reminder/releases/latest');
-                if (!response.ok) return;
-
-                const data = await response.json();
-                let latestTag = data.tag_name; // e.g. "v1.0.1"
-                if (!latestTag) return;
-
-                // 先頭の 'v' や 'V' を取り除く
-                if (latestTag.toLowerCase().startsWith('v')) {
-                    latestTag = latestTag.substring(1);
-                }
-
-                // セマンティックバージョニングの単純比較
-                if (compareVersions(latestTag, currentVersion) > 0) {
-                    const { value } = await Dialog.confirm({
-                        title: 'アップデートのお知らせ',
-                        message: `新しいバージョン (v${latestTag}) が利用可能です。\nダウンロードページを開きますか？`,
-                        okButtonTitle: 'はい',
-                        cancelButtonTitle: 'いいえ'
-                    });
-
-                    if (value) {
-                        await Browser.open({ url: data.html_url || 'https://github.com/sengakoji/cafetouch-reminder/releases' });
-                    }
-                }
-
-                // チェックした日付を記録
-                localStorage.setItem('lastUpdateCheckDate', today);
-
-            } catch (err) {
-                console.error("Failed to check for updates:", err);
-            }
-        }
-
-        async function manualCheckNativeAppUpdate() {
-            const App = getApp();
-            const Dialog = getDialog();
-            const Browser = getBrowser();
-            if (!App || !Dialog || !Browser) {
-                alert("ネイティブアプリの機能が初期化されていません。");
-                return;
-            }
-
-            try {
-                const info = await App.getInfo();
-                const currentVersion = info.version;
-
-                const response = await fetch('https://api.github.com/repos/sengakoji/cafetouch-reminder/releases/latest');
-                if (!response.ok) {
-                    await Dialog.alert({ title: 'エラー', message: 'アップデート情報の取得に失敗しました。' });
-                    return;
-                }
-
-                const data = await response.json();
-                let latestTag = data.tag_name;
-                if (!latestTag) {
-                    await Dialog.alert({ title: 'エラー', message: '最新のリリース情報が見つかりませんでした。' });
-                    return;
-                }
-
-                let cleanTag = latestTag;
-                if (cleanTag.toLowerCase().startsWith('v')) {
-                    cleanTag = cleanTag.substring(1);
-                }
-
-                if (compareVersions(cleanTag, currentVersion) > 0) {
-                    const { value } = await Dialog.confirm({
-                        title: 'アップデートのお知らせ',
-                        message: `新しいバージョン (v${cleanTag}) が利用可能です。\n現在のバージョン: v${currentVersion}\n\nダウンロードページを開きますか？`,
-                        okButtonTitle: 'はい',
-                        cancelButtonTitle: 'いいえ'
-                    });
-
-                    if (value) {
-                        await Browser.open({ url: data.html_url || 'https://github.com/sengakoji/cafetouch-reminder/releases' });
-                    }
-                } else {
-                    await Dialog.alert({
-                        title: '確認',
-                        message: `現在のバージョン (v${currentVersion}) は最新です。\n\n最新リリース: ${latestTag}`
-                    });
-                }
-            } catch (err) {
-                console.error("Failed to manual check for updates:", err);
-                alert("エラーが発生しました: " + err.message);
-            }
-        }
-
-        /**
-         * v1 > v2: 1, v1 < v2: -1, v1 == v2: 0 を返す
-         */
-        function compareVersions(v1, v2) {
-            const p1 = v1.split('.').map(Number);
-            const p2 = v2.split('.').map(Number);
-            const len = Math.max(p1.length, p2.length);
-            for (let i = 0; i < len; i++) {
-                const n1 = p1[i] || 0;
-                const n2 = p2[i] || 0;
-                if (n1 > n2) return 1;
-                if (n1 < n2) return -1;
-            }
-            return 0;
         }
 
         function toggleFocusSetting() {
@@ -2204,14 +1621,6 @@
             else if (mode === 'light') document.documentElement.classList.add('theme-light');
             saveSettings();
         }
-
-        function togglePreventSleep() {
-            preventSleep = document.getElementById('preventSleepInput').checked;
-            updateTimerSystem();
-            saveSettings();
-        }
-
-
 
         function showAddFixedTimeMode() {
             document.getElementById('showAddFixedTimeBtn').style.display = 'none';
@@ -2282,7 +1691,7 @@
             });
         }
 
-        function recalculateNextNotificationTime(isRetroactive = false, skipSync = false) {
+        function recalculateNextNotificationTime(isRetroactive = false) {
             const now = new Date();
             const nextFixed = getNextFixedTime(now);
 
@@ -2319,20 +1728,15 @@
             }
 
             // おやすみタイムの適用
-            let finalAutoUpdate = autoUpdateNext;
             if (sleepTimeEnabled && sleepTimeStart && sleepTimeEnd && (sleepTimeStart !== sleepTimeEnd)) {
                 const sleepResult = applySleepTime(nextNotificationTime);
                 if (sleepResult.isInside) {
                     if (sleepTimeNotifyOnEnd) {
                         nextNotificationTime = sleepResult.nextDate;
-                        finalAutoUpdate = sleepTimeAutoUpdate;
                         isDelayedBySleepTime = true;
-                        console.log(`[Sleep Time] PC: Rescheduled to end time: ${nextNotificationTime.toISOString()}, nextAutoUpdate=${finalAutoUpdate}`);
                     } else {
-                        // 明けに通知を送らない場合、ひとまずタイマーを止めるか、非常に遠い未来にする
-                        // ここでは簡単にタイマー未設定状態にする
                         nextNotificationTime = null;
-                        console.log(`[Sleep Time] PC: sleepTimeNotifyOnEnd is false. Stopping tower.`);
+                        isDelayedBySleepTime = false;
                     }
                 } else {
                     isDelayedBySleepTime = false;
@@ -2343,292 +1747,90 @@
 
             saveSettings();
             updateTimerLogic(true);
-
-            // モバイルの場合はCloudflare Workerにスケジュールを同期する(デバウンス処理)
-            // ★自動更新(skipSync=true)の場合は、Worker側が既にチェーンを開始しているため同期をスキップして二重登録を防ぐ
-            if (isMobile && nextNotificationTime && !isRetroactive && !skipSync) {
-                if (window.isNativePlatform) {
-                    syncScheduleToNative(nextNotificationTime);
-                } else {
-                    debouncedSyncScheduleToWorker(nextNotificationTime);
-                }
-            }
         }
 
-        function generateFutureSchedules(firstTime, firstIsDelayed, maxCount = 50) {
-            let schedules = [];
-            let currentTarget = new Date(firstTime);
-            let currentIsDelayed = firstIsDelayed;
-
-            // 最初の1件目の正確性判定 (固定時刻リストに含まれているか)
-            let firstIsExact = false;
-            if (fixedTimes.length > 0) {
-                const h = String(currentTarget.getHours()).padStart(2, '0');
-                const m = String(currentTarget.getMinutes()).padStart(2, '0');
-                const timeStr = `${h}:${m}`;
-                if (fixedTimes.includes(timeStr)) {
-                    firstIsExact = true;
-                }
-            }
-
-            // 最初のアラームにも早回し(Advance)を適用した時刻で予約する
-            let firstScheduledTime = new Date(currentTarget.getTime() - (notificationAdvanceSeconds * 1000));
-            schedules.push({ time: firstScheduledTime, isExact: firstIsExact });
-
-            for (let i = 1; i < maxCount; i++) {
-                // 自動更新するか判定
-                const effectiveAutoUpdate = currentIsDelayed ? sleepTimeAutoUpdate : autoUpdateNext;
-                if (!effectiveAutoUpdate) break;
-
-                // 仮想完了時間 (通知後から操作時間が経過した時刻)
-                let simulatedCompletionTime = new Date(currentTarget.getTime() + actionTimeSeconds * 1000);
-
-                // 次回時刻を計算 (クールタイム or 固定時間)
-                let cooldownEnd = new Date(simulatedCompletionTime.getTime() + cooldownMinutes * 60 * 1000);
-                let nextFixed = getNextFixedTime(simulatedCompletionTime);
-                let nextTime = (nextFixed && nextFixed < cooldownEnd) ? nextFixed : cooldownEnd;
-
-                let isExactTime = false;
-                if (nextFixed && nextTime.getTime() === nextFixed.getTime()) { // nextTimeがnextFixedから来ている場合
-                    isExactTime = true;
-                }
-
-                currentIsDelayed = false;
-
-                // おやすみタイムの適用
-                if (sleepTimeEnabled && sleepTimeStart && sleepTimeEnd && (sleepTimeStart !== sleepTimeEnd)) {
-                    const sleepResult = applySleepTime(nextTime);
-                    if (sleepResult.isInside) {
-                        if (sleepTimeNotifyOnEnd) {
-                            nextTime = sleepResult.nextDate;
-                            currentIsDelayed = true;
-                        } else {
-                            // おやすみ明け通知がOFFの場合、自動更新ループは一旦途切れる
-                            break;
-                        }
-                    }
-                }
-
-                // 早める時間（秒）を適用（ネイティブ環境でも早回し通知として機能する）
-                let scheduledTime = new Date(nextTime.getTime() - (notificationAdvanceSeconds * 1000));
-
-                schedules.push({ time: scheduledTime, isExact: isExactTime });
-                currentTarget = nextTime; // 次回計算のベースは本来の時間を使う
-            }
-            return schedules;
-        }
-
-        async function syncScheduleToNative(targetTime) {
-            if (!window.Capacitor || !window.Capacitor.Plugins.LocalNotifications) return;
-            const { LocalNotifications, AlarmClock } = window.Capacitor.Plugins;
-
-            await cancelNativeNotifications();
-
-            try {
-                const permStatus = await LocalNotifications.checkPermissions();
-                if (permStatus.display !== 'granted') {
-                    const requestStatus = await LocalNotifications.requestPermissions();
-                    if (requestStatus.display !== 'granted') return;
-                }
-
-                // 最大50件先まで未来のスケジュールを予約する
-                const futureTimes = generateFutureSchedules(targetTime, isDelayedBySleepTime, 50);
-                const notifications = [];
-
-                for (let i = 0; i < futureTimes.length; i++) {
-                    const item = futureTimes[i];
-                    const id = i + 1;
-
-                    if (item.isExact && AlarmClock) {
-                        // 9分制限を受けない特別なアラーム（setAlarmClock）として予約
-                        try {
-                            await AlarmClock.setAlarm({
-                                at: item.time.getTime(),
-                                title: remindTitle,
-                                body: remindBody
-                            });
-                        } catch (e) {
-                            console.error("AlarmClock Error:", e);
-                            // フォールバック: 通常のスケジュールとして登録
-                            notifications.push({
-                                title: remindTitle,
-                                body: remindBody,
-                                id: id,
-                                group: 'cafetouch_service',
-                                schedule: { at: item.time, allowWhileIdle: true, exact: true }
-                            });
-                        }
-                    } else {
-                        // 通常のクールタイム通知（allowWhileIdle）
-                        notifications.push({
-                            title: remindTitle,
-                            body: remindBody,
-                            id: id,
-                            group: 'cafetouch_service',
-                            schedule: { at: item.time, allowWhileIdle: true }
-                        });
-                    }
-                }
-
-                if (notifications.length > 0) {
-                    await LocalNotifications.schedule({ notifications });
-                }
-                console.log(`Native Sync: Hybrid sync complete (${notifications.length} regular)`);
-            } catch (err) {
-                console.error("Native Sync Error:", err);
-            }
-        }
-
-        // LocalNotifications は動的に取得する
-        async function cancelNativeNotifications() {
-            if (!window.isNativePlatform) return;
-            const { LocalNotifications, AlarmClock } = window.Capacitor.Plugins;
-            if (!LocalNotifications) return;
-
-            if (AlarmClock) {
-                try { await AlarmClock.cancelAlarm(); } catch (e) { }
-            }
-
-            try {
-                const pending = await LocalNotifications.getPending();
-                if (pending.notifications.length > 0) {
-                    // 自動生成された未来スケジュール(ID: 1〜50)のみキャンセルし、直近の固有イベントの通知（完了時、テストなど）は消さない
-                    const toCancel = pending.notifications.filter(n => typeof n.id === 'number' && n.id >= 1 && n.id <= 50);
-                    if (toCancel.length > 0) {
-                        await LocalNotifications.cancel({ notifications: toCancel });
-                    }
-                }
-            } catch (err) { }
-        }
-
-        // おやすみタイム判定ロジック (Workerから移植)
+        // おやすみタイム判定ロジック（日跨ぎ・同一時間内日跨ぎ対応）
         function applySleepTime(targetDate) {
-            if (!targetDate) return { isInside: false, nextDate: null };
-
-            const [sh, sm] = sleepTimeStart.split(':').map(Number);
-            const [eh, em] = sleepTimeEnd.split(':').map(Number);
-
-            const startDate = new Date(targetDate);
-            startDate.setHours(sh, sm, 0, 0);
-
-            let endDate = new Date(targetDate);
-            endDate.setHours(eh, em, 0, 0);
-
-            if (startDate > endDate) {
-                endDate.setDate(endDate.getDate() + 1);
+            if (!targetDate || !sleepTimeStart || !sleepTimeEnd || sleepTimeStart === sleepTimeEnd) {
+                return { isInside: false, nextDate: targetDate || null };
             }
 
-            let checkStart = new Date(startDate);
-            let checkEnd = new Date(endDate);
-            if (sh > eh) {
-                if (targetDate.getHours() < eh || (targetDate.getHours() === eh && targetDate.getMinutes() < em)) {
-                    checkStart.setDate(checkStart.getDate() - 1);
-                    checkEnd = new Date(targetDate);
-                    checkEnd.setHours(eh, em, 0, 0);
-                } else {
-                    checkEnd.setDate(checkEnd.getDate() + 1);
-                }
+            const startParsed = parseTimeString(sleepTimeStart);
+            const endParsed = parseTimeString(sleepTimeEnd);
+            if (!startParsed || !endParsed) {
+                return { isInside: false, nextDate: targetDate };
             }
 
-            const isInside = (targetDate >= checkStart && targetDate < checkEnd);
-            return {
-                isInside,
-                nextDate: isInside ? checkEnd : targetDate
-            };
+            const { hours: sh, minutes: sm } = startParsed;
+            const { hours: eh, minutes: em } = endParsed;
+            const startMin = sh * 60 + sm;
+            const endMin = eh * 60 + em;
+
+            const todayStart = new Date(targetDate);
+            todayStart.setHours(sh, sm, 0, 0);
+
+            const todayEnd = new Date(targetDate);
+            todayEnd.setHours(eh, em, 0, 0);
+
+            if (startMin < endMin) {
+                const isInside = targetDate >= todayStart && targetDate < todayEnd;
+                return {
+                    isInside,
+                    nextDate: isInside ? todayEnd : targetDate
+                };
+            }
+
+            // 日跨ぎ (startMin > endMin)
+            if (targetDate < todayEnd) {
+                return {
+                    isInside: true,
+                    nextDate: todayEnd
+                };
+            }
+            if (targetDate >= todayStart) {
+                const tomorrowEnd = new Date(todayEnd);
+                tomorrowEnd.setDate(tomorrowEnd.getDate() + 1);
+                tomorrowEnd.setHours(eh, em, 0, 0);
+                return {
+                    isInside: true,
+                    nextDate: tomorrowEnd
+                };
+            }
+
+            return { isInside: false, nextDate: targetDate };
         }
 
         function markCompleted(isAuto = false) {
             const now = new Date();
             lastCompletedTime = now;
-            recalculateNextNotificationTime(isAuto);
-            if (!isAuto && notifyOnComplete) showNotification(completeTitle, `>> ${formatTime(nextNotificationTime)}`, 'complete');
+            recalculateNextNotificationTime(false);
+            if (!isAuto && notifyOnComplete) {
+                showNotification(completeTitle, formatNextNotificationText(nextNotificationTime), 'complete');
+            }
         }
 
-        async function resetTimer() {
-            // モバイルの場合は Worker 側のスケジュールも停止させる
-            if (isMobile) {
-                const subStr = localStorage.getItem('pushSubscription');
-                if (subStr) {
-                    try {
-                        const subscription = JSON.parse(subStr);
-                        await requestWorker('/stop', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ subscription })
-                        });
-                        console.log('Worker Sync: Stopped');
-                    } catch (e) {
-                        console.error('Worker Stop Sync Failed:', e);
-                    }
-                }
-            }
-
-            // ネイティブ通知の予約もすべて破棄する
-            await cancelNativeNotifications();
-
+        function resetTimer() {
             // タイマーを完全に停止する（次の予定をクリア）
             lastCompletedTime = null;
             nextNotificationTime = null;
             lastNotifiedTime = null;
             pendingAutoUpdateTime = null;
             isDelayedNotification = false;
+            isDelayedBySleepTime = false;
             saveSettings();
             updateTimerLogic(true);
-        }
-
-        const JAPAN_TIMEZONE_OFFSET_MS = 9 * 60 * 60 * 1000;
-
-        function createJapanFixedTime(fromTime, timeString, dayOffset = 0) {
-            const from = new Date(fromTime);
-            const [hours, minutes] = String(timeString).split(':').map(Number);
-            if (
-                !Number.isInteger(hours) ||
-                !Number.isInteger(minutes) ||
-                hours < 0 ||
-                hours > 23 ||
-                minutes < 0 ||
-                minutes > 59
-            ) {
-                return null;
-            }
-
-            const japanDate = new Date(from.getTime() + JAPAN_TIMEZONE_OFFSET_MS);
-            const utcMilliseconds = Date.UTC(
-                japanDate.getUTCFullYear(),
-                japanDate.getUTCMonth(),
-                japanDate.getUTCDate() + dayOffset,
-                hours,
-                minutes,
-                0,
-                0,
-            );
-            return new Date(utcMilliseconds - JAPAN_TIMEZONE_OFFSET_MS);
         }
 
         function getNextFixedTime(fromTime) {
             if (fixedTimes.length === 0) return null;
             const from = new Date(fromTime);
-
-            // PWA / モバイルブラウザの固定時刻は、端末の表示タイムゾーンではなくJSTで解釈する。
-            if (isMobile && !window.isNativePlatform) {
-                let nextTime = null;
-                for (const timeStr of fixedTimes) {
-                    const todayCandidate = createJapanFixedTime(from, timeStr);
-                    if (!todayCandidate) continue;
-                    const candidate = todayCandidate > from
-                        ? todayCandidate
-                        : createJapanFixedTime(from, timeStr, 1);
-                    if (candidate && (!nextTime || candidate < nextTime)) nextTime = candidate;
-                }
-                return nextTime;
-            }
-
             const today = new Date(from.getFullYear(), from.getMonth(), from.getDate());
             let nextTime = null;
             for (const timeStr of fixedTimes) {
-                const [h, m] = timeStr.split(':').map(Number);
+                const parsed = parseTimeString(timeStr);
+                if (!parsed) continue;
                 const candidate = new Date(today);
-                candidate.setHours(h, m, 0, 0);
+                candidate.setHours(parsed.hours, parsed.minutes, 0, 0);
                 if (candidate > from) {
                     if (!nextTime || candidate < nextTime) nextTime = candidate;
                 }
@@ -2636,9 +1838,10 @@
             if (!nextTime) {
                 const tomorrow = new Date(today);
                 tomorrow.setDate(tomorrow.getDate() + 1);
-                const [h, m] = fixedTimes[0].split(':').map(Number);
+                const parsed = parseTimeString(fixedTimes[0]);
+                if (!parsed) return null;
                 nextTime = new Date(tomorrow);
-                nextTime.setHours(h, m, 0, 0);
+                nextTime.setHours(parsed.hours, parsed.minutes, 0, 0);
             }
             return nextTime;
         }
@@ -2646,26 +1849,14 @@
         function getPreviousFixedTime(fromTime) {
             if (fixedTimes.length === 0) return null;
             const from = new Date(fromTime);
-
-            if (isMobile && !window.isNativePlatform) {
-                let previousTime = null;
-                for (const timeStr of fixedTimes) {
-                    const candidate = createJapanFixedTime(from, timeStr);
-                    if (candidate && candidate < from && (!previousTime || candidate > previousTime)) {
-                        previousTime = candidate;
-                    }
-                }
-                if (previousTime) return previousTime;
-                return createJapanFixedTime(from, fixedTimes[fixedTimes.length - 1], -1);
-            }
-
             const today = new Date(from.getFullYear(), from.getMonth(), from.getDate());
             let prevTime = null;
 
             for (const timeStr of fixedTimes) {
-                const [h, m] = timeStr.split(':').map(Number);
+                const parsed = parseTimeString(timeStr);
+                if (!parsed) continue;
                 const candidate = new Date(today);
-                candidate.setHours(h, m, 0, 0);
+                candidate.setHours(parsed.hours, parsed.minutes, 0, 0);
                 if (candidate < from) {
                     if (!prevTime || candidate > prevTime) prevTime = candidate;
                 }
@@ -2674,10 +1865,10 @@
             if (!prevTime) {
                 const yesterday = new Date(today);
                 yesterday.setDate(yesterday.getDate() - 1);
-                const lastTimeStr = fixedTimes[fixedTimes.length - 1];
-                const [h, m] = lastTimeStr.split(':').map(Number);
+                const parsed = parseTimeString(fixedTimes[fixedTimes.length - 1]);
+                if (!parsed) return null;
                 prevTime = new Date(yesterday);
-                prevTime.setHours(h, m, 0, 0);
+                prevTime.setHours(parsed.hours, parsed.minutes, 0, 0);
             }
             return prevTime;
         }
@@ -2686,8 +1877,7 @@
             const now = new Date();
 
             // PCブラウザの遅延待機中は、現在届けられる固定時刻だけを新しい通知対象にする。
-            if (isDelayedNotification && !isMobile && !isStandalone && !window.isNativePlatform &&
-                !isDelayedBySleepTime && nextNotificationTime && fixedTimes.length > 0) {
+            if (isDelayedNotification && !isDelayedBySleepTime && nextNotificationTime && fixedTimes.length > 0) {
                 const delayThreshold = 60000;
                 const fixedTime = getNextFixedTime(new Date(now.getTime() - delayThreshold - 1));
                 if (fixedTime && fixedTime > nextNotificationTime &&
@@ -2727,31 +1917,16 @@
             // 1. 通知の発信判定
             if (timeSinceScheduled >= -(notificationAdvanceSeconds * 1000)) {
                 if (!lastNotifiedTime || lastNotifiedTime.getTime() !== nextNotificationTime.getTime()) {
-                    // おやすみ明けの場合はおやすみ専用の自動更新設定を参照する
-                    const effectiveAutoUpdateCheck = isDelayedBySleepTime ? sleepTimeAutoUpdate : autoUpdateNext;
+                    const delayThreshold = 60000;
+                    isDelayedNotification = (timeSinceScheduled > delayThreshold);
 
-                    if (isMobile && effectiveAutoUpdateCheck) {
-                        // モバイル環境で自動更新ONの場合、OSやWorkerがバックグラウンドで通知ループを行っているため
-                        // JS凍結復帰時も遅延扱い(タイマーストップ)にせず、現在時刻まで状態を追いつかせる
-                        isDelayedNotification = false;
-                    } else {
-                        // PC環境や自動更新OFFの場合は、通知を確認できなかったものとして遅延ストップさせる
-                        const delayThreshold = isMobile ? 300000 : 60000;
-                        isDelayedNotification = (timeSinceScheduled > delayThreshold);
-                    }
-
-                    // PC環境（非モバイル・非ネイティブ）の時だけJS側から直接通知を出す
-                    // (PWAの場合はSWがプッシュし、ネイティブアプリはOS予約通知が届くため二重発火を防止)
-                    if (!isMobile && !window.isNativePlatform) {
-                        showNotification(remindTitle, remindBody, 'remind');
-                    }
+                    showNotification(remindTitle, remindBody, 'remind');
                     lastNotifiedTime = nextNotificationTime;
                     saveSettings();
                 }
             }
 
             // 2. 手動操作待ちモード（または遡及登録後の即時待機）
-            // おやすみ明け通知の場合はおやすみ専用の自動更新設定を、それ以外は通常の設定を参照する
             const effectiveAutoUpdate = isDelayedBySleepTime ? sleepTimeAutoUpdate : autoUpdateNext;
             if (isDelayedNotification || (!effectiveAutoUpdate && timeSinceScheduled >= 0)) {
                 updateText('timer', '00:00:00');
@@ -2788,18 +1963,15 @@
                 document.getElementById('autoUpdateBar').style.width = '100%';
                 lastCompletedTime = new Date(nextNotificationTime.getTime() + actionWaitMs);
 
-                // おやすみ明け通知だった場合、おやすみ専用の自動更新設定を優先して反映させる
                 const originalAutoUpdate = autoUpdateNext;
                 if (isDelayedBySleepTime) {
                     autoUpdateNext = sleepTimeAutoUpdate;
                 }
 
                 if (autoUpdateNext) {
-                    // 自動更新(skipSync=true)を渡して Worker への二重送信を防止
-                    recalculateNextNotificationTime(false, true);
+                    recalculateNextNotificationTime(false);
                 }
 
-                // グローバルな設定値を元に戻す
                 autoUpdateNext = originalAutoUpdate;
                 return;
             }
@@ -2850,9 +2022,10 @@
             const cooldownMs = cooldownMinutes * 60 * 1000;
             const timeSinceLastComplete = lastCompletedTime ? (now - lastCompletedTime) : Infinity;
 
-            let isTouchTiming = (timeSinceScheduled >= 0) ||
+            const nextResetAfterTouch = lastCompletedTime ? getNextFixedTime(lastCompletedTime) : null;
+            const isTouchTiming = (timeSinceScheduled >= 0) ||
                 (lastScheduledSource === 'fixed' && (nextNotificationTime - now) > cooldownMs && timeSinceLastComplete > cooldownMs) ||
-                (lastCompletedTime && getNextFixedTime(lastCompletedTime) <= now);
+                (nextResetAfterTouch && nextResetAfterTouch <= now);
 
             if (isTouchTiming) {
                 if (document.title !== `☕ ${baseTitle}`) document.title = `☕ ${baseTitle}`;
@@ -2877,51 +2050,19 @@
         }
 
         async function enableNotifications() {
-            if (!("Notification" in window) && !window.isNativePlatform) {
+            if (!("Notification" in window)) {
                 alert('このブラウザは通知に対応していません。');
                 return;
             }
 
             try {
-                let permission;
-                if (window.isNativePlatform) {
-                    const { LocalNotifications } = window.Capacitor.Plugins;
-                    const result = await LocalNotifications.requestPermissions();
-                    permission = result.display;
-                } else {
-                    permission = await Notification.requestPermission();
-                }
-
+                const permission = await Notification.requestPermission();
                 updateNotificationStatus();
 
                 if (permission === 'granted') {
-                    if (window.isNativePlatform) {
-                        // ネイティブアプリの場合はSWやPush Managerは不要、そのまま成功通知
-                        showNotification('通知が有効になりました！', 'これからカフェタッチの時間をお知らせします♪');
-                        return;
-                    }
-
-                    let reg = null;
-                    if ('serviceWorker' in navigator) {
-                        reg = await navigator.serviceWorker.register('sw.js');
-                    }
-
-                    // Push Managerの購読処理（モバイル・PC問わず一度しておく）
-                    if (reg && reg.pushManager) {
-                        try {
-                            const subscription = await reg.pushManager.subscribe({
-                                userVisibleOnly: true,
-                                applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
-                            });
-                            localStorage.setItem('pushSubscription', JSON.stringify(subscription));
-                        } catch (pushErr) {
-                            console.error('Push Manager Subscribe Error:', pushErr);
-                        }
-                    }
-
                     showNotification('通知が有効になりました！', 'これからカフェタッチの時間をお知らせします♪');
                 } else if (permission === 'denied') {
-                    alert('通知がブロックされています。アプリまたはブラウザの設定から通知を許可してください。');
+                    alert('通知がブロックされています。ブラウザの設定から通知を許可してください。');
                 }
             } catch (err) {
                 console.error('Notification error:', err);
@@ -2945,14 +2086,14 @@
                 iconOn.style.display = 'none';
                 iconOff.style.display = 'block';
                 btn.title = '通知を再開';
-                btn.style.color = '#e34a45'; // ミュート時は赤色に固定
+                btn.style.color = '#e34a45';
             } else {
                 btn.classList.remove('muted');
                 btn.classList.add('hover-pause');
                 iconOn.style.display = 'block';
                 iconOff.style.display = 'none';
                 btn.title = '通知を一時停止';
-                btn.style.color = primaryColor; // 通常時はテーマカラーに戻す
+                btn.style.color = primaryColor;
             }
         }
 
@@ -2993,7 +2134,7 @@
                 let currentLabel = "";
                 if (currentH > 0) currentLabel += currentH + "時間";
                 if (currentM > 0) currentLabel += currentM + "分";
-                document.getElementById('retroactiveSliderLabelMin').textContent = currentLabel + "前";
+                document.getElementById('retroactiveSliderLabelMin').textContent = (currentLabel || "0分") + "前";
 
                 rangeLabel.textContent = `前回タッチした時刻を設定してください ${resetInfo}`;
                 const h = String(now.getHours()).padStart(2, '0');
@@ -3010,7 +2151,7 @@
         function syncTimeFromSlider() {
             const slider = document.getElementById('retroactiveSlider');
             const timeInput = document.getElementById('retroactiveTimeInput');
-            const minutesAgo = parseInt(slider.value);
+            const minutesAgo = parseInt(slider.value, 10);
             const base = retroactiveBaseTime || new Date();
             const targetTime = new Date(base.getTime() + minutesAgo * 60 * 1000);
             const h = String(targetTime.getHours()).padStart(2, '0');
@@ -3021,15 +2162,17 @@
         function syncSliderFromTime() {
             const slider = document.getElementById('retroactiveSlider');
             const timeInput = document.getElementById('retroactiveTimeInput');
+            const parsed = parseTimeString(timeInput.value);
+            if (!parsed) return;
+
             const base = retroactiveBaseTime || new Date();
-            const [h, m] = timeInput.value.split(':').map(Number);
             let targetTime = new Date(base);
-            targetTime.setHours(h, m, 0, 0);
+            targetTime.setHours(parsed.hours, parsed.minutes, 0, 0);
             if (targetTime > base) targetTime.setDate(targetTime.getDate() - 1);
             const diffMs = targetTime - base;
             const diffMinutes = Math.round(diffMs / 60000);
-            const min = parseInt(slider.min);
-            const max = parseInt(slider.max);
+            const min = parseInt(slider.min, 10);
+            const max = parseInt(slider.max, 10);
             if (diffMinutes < min) {
                 slider.value = min;
                 syncTimeFromSlider();
@@ -3043,241 +2186,108 @@
 
         function confirmRetroactive() {
             const timeInput = document.getElementById('retroactiveTimeInput');
+            const parsed = parseTimeString(timeInput ? timeInput.value : '');
+            if (!parsed) {
+                if (timeInput && typeof timeInput.focus === 'function') timeInput.focus();
+                return;
+            }
+
             const slider = document.getElementById('retroactiveSlider');
             const base = retroactiveBaseTime || new Date();
-            const [h, m] = timeInput.value.split(':').map(Number);
             let completedTime = new Date(base);
-            completedTime.setHours(h, m, 0, 0);
+            completedTime.setHours(parsed.hours, parsed.minutes, 0, 0);
             if (completedTime > base) completedTime.setDate(completedTime.getDate() - 1);
-            const minAllowed = parseInt(slider.min);
+            const minAllowed = parseInt(slider.min, 10);
             const diffMinutes = Math.round((completedTime - base) / 60000);
-            if (diffMinutes < minAllowed) {
+            if (Number.isFinite(minAllowed) && diffMinutes < minAllowed) {
                 completedTime = new Date(base.getTime() + minAllowed * 60 * 1000);
             } else if (diffMinutes > 0) {
                 completedTime = base;
             }
             lastCompletedTime = completedTime;
             // 遡及登録モードとして再計算（即時通知をブロック）
-            // 遡及登録時は、新しい時刻に基づいて Worker に通知スケジュールを上書き送信する
-            recalculateNextNotificationTime(true, false);
+            recalculateNextNotificationTime(true);
             toggleRetroactiveMode();
             if (notifyOnComplete) {
-                showNotification(completeTitle, `>> ${formatTime(nextNotificationTime)} (過去完了登録)`, 'complete');
+                showNotification(completeTitle, `${formatNextNotificationText(nextNotificationTime)} (過去完了登録)`, 'complete');
+            }
+        }
+
+        async function unregisterLegacyServiceWorkers() {
+            if (!('serviceWorker' in navigator) || typeof navigator.serviceWorker.getRegistrations !== 'function') {
+                return;
+            }
+            try {
+                const registrations = await navigator.serviceWorker.getRegistrations();
+                await Promise.all(registrations.map((registration) => registration.unregister()));
+            } catch (err) {
+                console.error('Failed to unregister legacy Service Workers:', err);
             }
         }
 
         async function resetApp() {
-            if (confirm("すべての設定（通知の購読やサービスワーカーを含む）を削除しますか？\n\n※ブラウザ自体の「通知許可」をリセットするには、URL横の鍵アイコンなどから手動で行う必要があります。")) {
-                // 1. プッシュ通知の購読解除を試行
-                if ('serviceWorker' in navigator) {
-                    try {
-                        const registrations = await navigator.serviceWorker.getRegistrations();
-                        for (const registration of registrations) {
-                            // プッシュ購読があれば解除
-                            const subscription = await registration.pushManager.getSubscription();
-                            if (subscription) {
-                                await subscription.unsubscribe();
-                                console.log('Push subscription removed');
-                            }
-                            // サービスワーカーの登録解除
-                            await registration.unregister();
-                            console.log('Service Worker unregistered');
-                        }
-                    } catch (e) {
-                        console.error('Reset failed during SW/Push removal:', e);
-                    }
-                }
-
-                // 2. localStorageの削除
+            if (confirm("すべての設定を削除しますか？\n\n※ブラウザ自体の「通知許可」をリセットするには、URL横の鍵アイコンなどから手動で行う必要があります。")) {
+                await unregisterLegacyServiceWorkers();
                 localStorage.clear();
-
-                // 3. リロードして初期状態へ
                 alert("すべてのデータを削除しました。\n通知権限を完全に戻したい場合は、ブラウザの設定から手動でリセットしてください。");
                 location.reload();
             }
         }
 
-        async function updateNotificationStatus() {
-            let granted = false;
-
-            if (window.isNativePlatform) {
-                const LocalNotifications = getLocalNotifications();
-                if (LocalNotifications) {
-                    try {
-                        const permStatus = await LocalNotifications.checkPermissions();
-                        granted = (permStatus.display === 'granted');
-                    } catch (e) {
-                        console.error('Failed to check notification permissions:', e);
-                    }
-                }
-            } else {
-                granted = (("Notification" in window) && (Notification.permission === 'granted'));
-            }
+        function updateNotificationStatus() {
+            const granted = (("Notification" in window) && (Notification.permission === 'granted'));
 
             document.documentElement.style.setProperty('--notification-request-display', granted ? 'none' : 'block');
 
             const statusInSettings = document.getElementById('notificationStatusInSettings');
             if (statusInSettings) {
-                let statusText = granted ? '✓ 通知が有効になっています' : '通知が無効です';
-                if (granted && window.isNativePlatform) {
-                    statusText = '✓ アプリの通知設定が有効です';
-                } else if (granted && isStandalone) {
-                    statusText = '✓ このPWAで通知が有効です';
-                }
-                statusInSettings.textContent = statusText;
-                statusInSettings.style.color = (granted || window.isNativePlatform) ? '' : 'var(--color-slate-500)';
+                statusInSettings.textContent = granted ? '✓ 通知が有効になっています' : '通知が無効です';
+                statusInSettings.style.color = granted ? '' : 'var(--color-slate-500)';
             }
         }
 
-        async function sendTestNotification() {
-            if (!window.isNativePlatform && (!("Notification" in window) || Notification.permission !== 'granted')) {
+        function sendTestNotification() {
+            if (!("Notification" in window) || Notification.permission !== 'granted') {
                 return alert('先に通知を許可してください');
             }
-
-            // ネイティブアプリの場合は Capacitor プラグインで直接送信
-            // 直近の単発通知（テスト通知や完了時通知）は、先の9分制限やDozeの挙動に
-            // 悪影響を与えないよう、一切のオプション（exact, allowWhileIdle）を付けずにピュアに送る
-            if (window.isNativePlatform) {
-                const LocalNotifications = getLocalNotifications();
-                if (LocalNotifications) {
-                    void LocalNotifications.schedule({
-                        notifications: [{
-                            title: remindTitle,
-                            body: remindBody + " (Native Test)",
-                            id: 99, // テスト完了用一時ID
-                        }]
-                    });
-                }
-                return;
-            }
-
-            // モバイル(PWA)の場合は Cloudflare Worker 経由のテスト送信
-            if (isMobile) {
-                const subStr = localStorage.getItem('pushSubscription');
-                if (!subStr) {
-                    alert('【診断】Push通知の購読情報がありません。\n\nページを再読み込みしてから、もう一度お試しください。\n\nそれでもダメな場合は、設定 → 「通知を許可する」ボタンを押してから再度お試しください。');
-                    return;
-                }
-
-                try {
-                    const subscription = JSON.parse(subStr);
-                    const { requireInteraction: finalRequireInteraction, enableVibration: finalEnableVibration } = getNotificationSettings();
-
-                    const resp = await fetch(`${WORKER_URL}/test`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            subscription,
-                            payload: {
-                                title: remindTitle,
-                                body: remindBody + " (Push Test)",
-                                requireInteraction: finalRequireInteraction,
-                                enableVibration: finalEnableVibration
-                            }
-                        })
-                    });
-
-                    if (resp.ok) {
-                        console.log('Push Test Sent OK');
-                        // 成功した場合は数秒後にPush通知が届くはず。ローカル通知は出さない。
-                        return;
-                    } else {
-                        const errText = await resp.text();
-                        console.error('Push Test Failed:', `Worker returned ${resp.status}: ${errText}`);
-                        alert(`【診断】Worker がエラーを返しました (${resp.status}):\n\n${errText.substring(0, 300)}`);
-                        return;
-                    }
-                } catch (e) {
-                    alert(`【診断】Worker への通信に失敗しました:\n\n${e.message}`);
-                    console.error('Push test failed', e);
-                    return;
-                }
-            }
-
-            // PC（ローカル実行）用のテスト通知
-            showNotification(remindTitle, remindBody + " (デスクトップ版テスト)", 'remind');
+            showNotification(remindTitle, remindBody + " (テスト通知)", 'test');
         }
 
-        function showNotification(title, body, isTest = false) { // isTest は type='test' の簡易フラグとしても機能(後方互換)
+        function showNotification(title, body, isTest = false) {
             const type = (isTest === true || isTest === 'test') ? 'test' : (isTest === 'remind' ? 'remind' : (isTest === 'complete' ? 'complete' : 'normal'));
 
             if (muteNotifications && type !== 'test') return;
-            if (!window.isNativePlatform && (!("Notification" in window) || Notification.permission !== 'granted')) return;
+            if (!("Notification" in window) || Notification.permission !== 'granted') return;
 
-            // PC向け設定値の取得
             const keepNotification = document.getElementById('requireInteractionInput') ? document.getElementById('requireInteractionInput').checked : false;
             const preventFocus = document.getElementById('preventFocusOnNotificationClickInput') ? document.getElementById('preventFocusOnNotificationClickInput').checked : false;
-
-            // リマインド通知かつ設定ONの時だけ requireInteraction: true (PCのみ)
-            // モバイルの場合は requireInteraction: true 固定(またはSW依存)で、アプリを開く挙動が優先される
-            const shouldRequireInteractionPC = (type === 'remind' && keepNotification);
+            const shouldRequireInteraction = (type === 'remind' && keepNotification);
 
             const options = {
                 body: body,
                 tag: 'cafe-touch-notification',
                 renotify: true,
-                // Androidでは音なしにするとポップアップ自体が消えるため、モバイルなら常にfalse、PCなら設定に従う
-                silent: isMobile ? false : !notificationSound,
-                requireInteraction: isMobile ? true : shouldRequireInteractionPC
+                silent: !notificationSound,
+                requireInteraction: shouldRequireInteraction
             };
 
-            if (isMobile) {
-                // ネイティブアプリの場合は Capacitor プラグインで直接表示
-                if (window.isNativePlatform) {
-                    const { LocalNotifications } = window.Capacitor.Plugins;
-                    const idMap = { 'test': 99, 'remind': 98, 'complete': 97, 'normal': 96 };
-                    LocalNotifications.schedule({
-                        notifications: [{
-                            title: title,
-                            body: body,
-                            id: idMap[type] || 90
-                        }]
-                    });
-                    return;
-                }
+            try {
+                const n = new Notification(title, options);
+                n.onclick = (e) => {
+                    e.preventDefault();
 
-                // Android: Service Worker経由 (PWA)
-                options.icon = 'favicon-96x96.png';
-                options.badge = 'favicon-96x96.png';
-                options.vibrate = (notificationSound) ? [200, 100, 200] : [];
-
-                navigator.serviceWorker.getRegistration().then(reg => {
-                    if (reg) {
-                        reg.showNotification(title, options);
+                    if (shouldRequireInteraction) {
+                        markCompleted();
+                        if (!preventFocus) window.focus();
                     } else {
-                        // SWがない場合のフォールバック（PC版と同じロジック）
-                        try {
-                            const n = new Notification(title, options);
-                            n.onclick = (e) => { e.preventDefault(); window.focus(); };
-                        } catch (e) {
-                            options.requireInteraction = false;
-                            const n = new Notification(title, options);
-                            n.onclick = (e) => { e.preventDefault(); window.focus(); };
-                        }
+                        window.focus();
                     }
-                }).catch(err => {
-                    console.error('SW Notification Error:', err);
-                });
-            } else {
-                // PC: 新しいロジック適用
-                try {
-                    const n = new Notification(title, options);
-                    n.onclick = (e) => {
-                        e.preventDefault();
-
-                        if (shouldRequireInteractionPC) { // 常駐設定ONならクリックで完了
-                            markCompleted();
-                            if (!preventFocus) window.focus();
-                        } else {
-                            window.focus(); // 通常はフォーカス
-                        }
-                        n.close();
-                    };
-                } catch (e) {
-                    options.requireInteraction = false;
-                    const n = new Notification(title, options);
-                    n.onclick = (e) => { e.preventDefault(); window.focus(); n.close(); };
-                }
+                    n.close();
+                };
+            } catch (e) {
+                options.requireInteraction = false;
+                const n = new Notification(title, options);
+                n.onclick = (e) => { e.preventDefault(); window.focus(); n.close(); };
             }
         }
 
@@ -3300,14 +2310,8 @@
             document.documentElement.style.setProperty('--initial-color', primaryColor);
             document.documentElement.style.setProperty('--initial-text-color', textColor);
 
-            // ブラウザのテーマカラーも更新
             const themeMeta = document.getElementById('themeColorMeta');
             if (themeMeta) themeMeta.setAttribute('content', primaryColor);
-
-            // ネイティブアプリの場合はステータスバーの色も同期
-            if (window.isNativePlatform && window.Capacitor?.Plugins?.StatusBar) {
-                window.Capacitor.Plugins.StatusBar.setBackgroundColor({ color: primaryColor }).catch(e => console.warn('StatusBar error:', e));
-            }
 
             let r = 0, g = 0, b = 0;
             if (primaryColor.startsWith('#')) {
@@ -3321,7 +2325,6 @@
             document.getElementById('timer').style.color = primaryColor;
             document.querySelector('h1').style.color = primaryColor;
 
-            // ミュート状態に応じてボタンの色を適用（インラインスタイルの優先順位を管理）
             const muteBtn = document.getElementById('muteBtn');
             if (muteBtn) {
                 muteBtn.style.color = muteNotifications ? '#e34a45' : primaryColor;
@@ -3338,136 +2341,52 @@
             }
         });
 
-        // ウィンドウにフォーカスが戻った際にも権限状態をチェック
         window.addEventListener('focus', () => {
             updateNotificationStatus();
         });
 
         window.addEventListener('load', () => {
+            // 過去に旧版へアクセスしていたブラウザに残る Service Worker を自動解除
+            unregisterLegacyServiceWorkers();
+
             loadSettings();
 
-            // モバイル環境では無意味・機能しない設定を隠し、自動更新をオフにする
-            if (isMobile) {
-                // Worker が自動次回登録を処理するため、autoUpdateNext はユーザーの設定に従う
-
-                const hideIds = [
-                    'notificationSoundInput', // 通知音(OS設定が優先ため)
-                    'muteBtn',                // ミュートボタン(スマホでは制御困難なため非表示)
-                    'preventFocusContainer'    // ウィンドウ非表示(PC用)
-                ];
-
-                hideIds.forEach(id => {
-                    const el = document.getElementById(id);
-                    if (el) {
-                        const group = el.closest('.checkbox-group') || el.closest('.form-group');
-                        if (group) {
-                            group.style.display = 'none';
-                            const helpText = group.nextElementSibling;
-                            if (helpText && helpText.classList.contains('help-text')) helpText.style.display = 'none';
-                        } else {
-                            // checkbox-group でも form-group でもない要素（ボタン等）は直接非表示
-                            el.style.display = 'none';
-                        }
-                    }
-                });
-
-                // 操作説明の整理：共通化し、一部はスマホでもそのまま表示する
-                // スマホ固有の非表示にしていた説明も、今回は読ませるために一部表示を解除する
-                // （instructionAutoUpdate などはそのまま残し、設定からいじるものは元のまま）
-
-                // モバイルPWAモード(Standalone)なら専用の通知設定ガイドを表示
-                if (isStandalone) {
-                    const pwaGuide = document.getElementById('pwaAdvancedSettings');
-                    if (pwaGuide) {
-                        pwaGuide.style.display = 'block';
-                    }
-                }
-
-            }
-
-            // Service Workerの自動登録
-            if ('serviceWorker' in navigator) {
-                navigator.serviceWorker.register('sw.js').then(async (reg) => {
-                    const updateBanner = document.getElementById('sw-update-banner');
-
-                    // すでに待機中の更新がある場合
-                    if (reg.waiting) {
-                        if (updateBanner) updateBanner.style.display = 'flex';
-                    }
-
-                    // 新しい更新が見つかった場合
-                    reg.onupdatefound = () => {
-                        const installingWorker = reg.installing;
-                        installingWorker.onstatechange = () => {
-                            if (installingWorker.state === 'installed') {
-                                if (navigator.serviceWorker.controller) {
-                                    // 既存のコントローラーがある＝アップデート
-                                    if (updateBanner) updateBanner.style.display = 'flex';
-                                }
-                            }
-                        };
-                    };
-
-                    console.log('Service Worker Registered');
-                    updateNotificationStatus();
-
-                    // 通知が許可済みならPush購読を検証・更新する（原因⑥対策）
-                    if (Notification.permission === 'granted') {
-                        if (reg.pushManager) {
-                            try {
-                                const currentSub = await reg.pushManager.getSubscription();
-                                const storedSubStr = localStorage.getItem('pushSubscription');
-
-                                if (currentSub) {
-                                    const currentSubStr = JSON.stringify(currentSub);
-                                    if (storedSubStr !== currentSubStr) {
-                                        // Subscriptionが変更された（または新規）→ localStorageを更新
-                                        localStorage.setItem('pushSubscription', currentSubStr);
-                                        console.log('Push subscription updated:', currentSub.endpoint);
-                                    }
-                                } else if (!storedSubStr) {
-                                    // 購読なし & ストレージもなし → 新規購読
-                                    const newSub = await reg.pushManager.subscribe({
-                                        userVisibleOnly: true,
-                                        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
-                                    });
-                                    localStorage.setItem('pushSubscription', JSON.stringify(newSub));
-                                    console.log('Push subscription auto-registered:', newSub.endpoint);
-                                } else {
-                                    // ブラウザの購読がないがストレージにはある → 再購読を試行
-                                    try {
-                                        const resubscribed = await reg.pushManager.subscribe({
-                                            userVisibleOnly: true,
-                                            applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
-                                        });
-                                        localStorage.setItem('pushSubscription', JSON.stringify(resubscribed));
-                                        console.log('Push subscription re-registered:', resubscribed.endpoint);
-                                    } catch (resubErr) {
-                                        console.error('Push re-subscribe failed:', resubErr);
-                                    }
-                                }
-                            } catch (pushErr) {
-                                console.error('Push Subscription Check Error:', pushErr);
-                            }
-                        }
-                    }
-                }).catch(err => console.error('SW Registration failed:', err));
-            }
-            // 初期設定のボタンは inline onclick (confirmInitialSetup) で処理するように変更🐾
-            document.getElementById('showTitleTimerInput').addEventListener('change', saveSettingsAndRecalculate);
+            document.getElementById('showTitleTimerInput').addEventListener('change', () => {
+                saveSettings();
+                updateDynamicTitle();
+            });
             document.getElementById('notifyOnCompleteInput').addEventListener('change', saveSettings);
             document.getElementById('notificationSoundInput').addEventListener('change', saveSettings);
-            document.getElementById('requireInteractionInput').addEventListener('change', () => { toggleFocusSetting(); saveSettings(); });
+            document.getElementById('requireInteractionInput').addEventListener('change', () => {
+                toggleFocusSetting();
+                saveSettings();
+            });
             document.getElementById('preventFocusOnNotificationClickInput').addEventListener('change', saveSettings);
             document.getElementById('autoUpdateNextInput').addEventListener('change', saveSettings);
-            document.getElementById('sleepTimeEnabledInput')?.addEventListener('change', () => { toggleSleepTimeFields(); saveSettings(); });
-            document.getElementById('sleepTimeNotifyOnEndInput')?.addEventListener('change', () => { toggleSleepTimeAutoUpdate(); saveSettings(); });
-            document.getElementById('sleepTimeAutoUpdateInput')?.addEventListener('change', saveSettings);
+
+            document.getElementById('notificationAdvanceInput')?.addEventListener('change', (e) => {
+                saveSettings();
+                e.target.value = notificationAdvanceSeconds;
+            });
+
+            document.getElementById('sleepTimeEnabledInput')?.addEventListener('change', (e) => {
+                syncSleepTimeEnabled(e.target.checked);
+                saveSettingsAndRecalculate();
+            });
+            document.getElementById('sleepTimeEnabledInputInner')?.addEventListener('change', (e) => {
+                syncSleepTimeEnabled(e.target.checked);
+                saveSettingsAndRecalculate();
+            });
+            document.getElementById('sleepTimeNotifyOnEndInput')?.addEventListener('change', () => {
+                toggleSleepTimeAutoUpdate();
+                saveSettingsAndRecalculate();
+            });
+            document.getElementById('sleepTimeAutoUpdateInput')?.addEventListener('change', saveSettingsAndRecalculate);
         });
 
         function showCredits() {
             document.getElementById('creditsModal').style.display = 'block';
-            document.body.style.overflow = 'hidden'; // 背後のスクロールを防止
+            document.body.style.overflow = 'hidden';
         }
 
         function closeCredits() {
@@ -3475,7 +2394,6 @@
             document.body.style.overflow = '';
         }
 
-        // モーダルの外側をクリックしたら閉じる
         window.addEventListener('click', (e) => {
             const modal = document.getElementById('creditsModal');
             if (e.target === modal) {

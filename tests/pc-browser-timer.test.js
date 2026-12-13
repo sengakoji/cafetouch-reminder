@@ -4,87 +4,364 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 
-const source = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
-const fixedStart = source.indexOf('        const JAPAN_TIMEZONE_OFFSET_MS');
-const timerStart = source.indexOf('        function updateTimerLogic', fixedStart);
-const timerEnd = source.indexOf('        // 動的なタイトル更新', timerStart);
-const recalculateStart = source.indexOf('        function recalculateNextNotificationTime');
-const recalculateEnd = source.indexOf('        function generateFutureSchedules', recalculateStart);
-const sleepStart = source.indexOf('        function applySleepTime');
-const sleepEnd = source.indexOf('        function markCompleted', sleepStart);
-assert.ok(fixedStart >= 0 && timerStart > fixedStart && timerEnd > timerStart);
-assert.ok(recalculateStart >= 0 && recalculateEnd > recalculateStart);
-assert.ok(sleepStart >= 0 && sleepEnd > sleepStart);
+const htmlSource = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
+const scriptMatches = [...htmlSource.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+assert.ok(scriptMatches.length >= 2, 'index.html should contain head init script and main app script');
+const headInitScript = scriptMatches[0][1];
+const mainAppScript = scriptMatches[scriptMatches.length - 1][1];
 
 function localTime(day, hour, minute = 0, second = 0) {
     return new Date(2026, 8, day, hour, minute, second);
 }
 
-function createTimer({ now, oldTime = localTime(18, 12), fixedTimes = ['04:00', '16:00'], advance = 10,
-    mobile = false, standalone = false, native = false, sleepDelayed = false,
-    sleepEnabled = false, delayed = true, alreadyNotified = true } = {}) {
+function createMockElement(id, overrides = {}) {
+    const classes = new Set();
+    const listeners = new Map();
+    return {
+        id,
+        value: '',
+        checked: false,
+        disabled: false,
+        textContent: '',
+        innerHTML: '',
+        title: '',
+        min: '-180',
+        max: '0',
+        style: {},
+        focused: false,
+        children: [],
+        classList: {
+            add(...names) { names.forEach((n) => classes.add(n)); },
+            remove(...names) { names.forEach((n) => classes.delete(n)); },
+            toggle(name, force) {
+                if (force === undefined) {
+                    if (classes.has(name)) classes.delete(name);
+                    else classes.add(name);
+                } else if (force) {
+                    classes.add(name);
+                } else {
+                    classes.delete(name);
+                }
+            },
+            contains(name) { return classes.has(name); },
+        },
+        addEventListener(type, fn) {
+            if (!listeners.has(type)) listeners.set(type, []);
+            listeners.get(type).push(fn);
+        },
+        dispatchEvent(type) {
+            const fns = listeners.get(type) || [];
+            fns.forEach((fn) => fn({ target: this }));
+        },
+        appendChild(child) { this.children.push(child); },
+        focus() { this.focused = true; },
+        setAttribute() {},
+        ...overrides,
+    };
+}
+
+function createAppHarness({
+    now = localTime(18, 12),
+    storedSettings = undefined,
+    rawStoredString = undefined,
+    notificationPermission = 'granted',
+    swRegistrations = [],
+} = {}) {
     const clock = { now: now.getTime() };
     const notifications = [];
-    const display = {};
-    let saves = 0;
-    class ClockDate extends Date {
-        constructor(...args) { super(...(args.length ? args : [clock.now])); }
-        static now() { return clock.now; }
+    const alerts = [];
+    const storage = new Map();
+    if (rawStoredString !== undefined) {
+        storage.set('cafeTouchSettings', rawStoredString);
+    } else if (storedSettings !== undefined) {
+        storage.set('cafeTouchSettings', JSON.stringify(storedSettings));
     }
-    const element = () => ({ classList: { add() {}, remove() {}, toggle() {} }, style: {} });
-    const elements = new Map();
+
+    class ClockDate extends Date {
+        constructor(...args) {
+            super(...(args.length ? args : [clock.now]));
+        }
+        static now() {
+            return clock.now;
+        }
+    }
+
+    const elements = new Map([
+        ['cooldownInput', createMockElement('cooldownInput', { value: '180' })],
+        ['actionTimeInput', createMockElement('actionTimeInput', { value: '30' })],
+        ['notificationAdvanceInput', createMockElement('notificationAdvanceInput', { value: '0' })],
+        ['notifyOnCompleteInput', createMockElement('notifyOnCompleteInput', { checked: false })],
+        ['notificationSoundInput', createMockElement('notificationSoundInput', { checked: true })],
+        ['requireInteractionInput', createMockElement('requireInteractionInput', { checked: false })],
+        ['preventFocusOnNotificationClickInput', createMockElement('preventFocusOnNotificationClickInput', { checked: false })],
+        ['preventFocusWrapper', createMockElement('preventFocusWrapper')],
+        ['showTitleTimerInput', createMockElement('showTitleTimerInput', { checked: true })],
+        ['autoUpdateNextInput', createMockElement('autoUpdateNextInput', { checked: true })],
+        ['sleepTimeEnabledInput', createMockElement('sleepTimeEnabledInput', { checked: false })],
+        ['sleepTimeEnabledInputInner', createMockElement('sleepTimeEnabledInputInner', { checked: false })],
+        ['sleepTimeStartInput', createMockElement('sleepTimeStartInput', { value: '' })],
+        ['sleepTimeEndInput', createMockElement('sleepTimeEndInput', { value: '' })],
+        ['sleepTimeNotifyOnEndInput', createMockElement('sleepTimeNotifyOnEndInput', { checked: true })],
+        ['sleepTimeAutoUpdateInput', createMockElement('sleepTimeAutoUpdateInput', { checked: false })],
+        ['sleepTimeAutoUpdateWrapper', createMockElement('sleepTimeAutoUpdateWrapper')],
+        ['colorPicker', createMockElement('colorPicker', { value: '#06BBFA' })],
+        ['remindTitleInput', createMockElement('remindTitleInput', { value: 'カフェタッチの時間です！' })],
+        ['remindBodyInput', createMockElement('remindBodyInput', { value: 'カフェタッチを忘れずに♪' })],
+        ['completeTitleInput', createMockElement('completeTitleInput', { value: 'カフェタッチ完了！' })],
+        ['fixedTimesList', createMockElement('fixedTimesList')],
+        ['timer', createMockElement('timer')],
+        ['lastTouchDisplay', createMockElement('lastTouchDisplay')],
+        ['statusDisplay', createMockElement('statusDisplay')],
+        ['nextTouchDisplay', createMockElement('nextTouchDisplay')],
+        ['completedBtn', createMockElement('completedBtn')],
+        ['autoUpdateBar', createMockElement('autoUpdateBar')],
+        ['muteBtn', createMockElement('muteBtn')],
+        ['bellIconOn', createMockElement('bellIconOn')],
+        ['bellIconOff', createMockElement('bellIconOff')],
+        ['retroactivePanel', createMockElement('retroactivePanel', { style: { display: 'block' } })],
+        ['retroactiveModeBtn', createMockElement('retroactiveModeBtn', { style: { display: 'none' } })],
+        ['retroactiveSlider', createMockElement('retroactiveSlider', { min: '-180', max: '0', value: '0' })],
+        ['retroactiveRangeLabel', createMockElement('retroactiveRangeLabel')],
+        ['retroactiveSliderLabelMin', createMockElement('retroactiveSliderLabelMin')],
+        ['retroactiveTimeInput', createMockElement('retroactiveTimeInput', { value: '' })],
+        ['envGuideBtn', createMockElement('envGuideBtn')],
+        ['envGuideModalTitle', createMockElement('envGuideModalTitle')],
+        ['envGuideModalContent', createMockElement('envGuideModalContent')],
+        ['envGuideSettingsContent', createMockElement('envGuideSettingsContent')],
+        ['notificationStatusInSettings', createMockElement('notificationStatusInSettings')],
+        ['themeColorMeta', createMockElement('themeColorMeta')],
+    ]);
+
+    const themeRadios = {
+        system: createMockElement('theme-system', { value: 'system', checked: true }),
+        light: createMockElement('theme-light', { value: 'light', checked: false }),
+        dark: createMockElement('theme-dark', { value: 'dark', checked: false }),
+    };
+    const h1El = createMockElement('h1');
+
+    const rootProps = new Map();
+    const documentElement = {
+        style: {
+            setProperty(k, v) { rootProps.set(k, v); },
+            getPropertyValue(k) { return rootProps.get(k) || ''; },
+        },
+        classList: createMockElement('html').classList,
+    };
+
+    const document = {
+        title: 'カフェタッチリマインダー',
+        hidden: false,
+        visibilityState: 'visible',
+        documentElement,
+        body: { style: {} },
+        getElementById(id) {
+            if (!elements.has(id)) elements.set(id, createMockElement(id));
+            return elements.get(id);
+        },
+        querySelector(sel) {
+            if (sel === 'h1') return h1El;
+            if (sel === 'input[name="themeMode"]:checked') {
+                return Object.values(themeRadios).find((r) => r.checked) || null;
+            }
+            const match = /^input\[name="themeMode"\]\[value="([^"]+)"\]$/.exec(sel);
+            if (match) return themeRadios[match[1]] || null;
+            return null;
+        },
+        createElement(tag) {
+            return createMockElement(tag);
+        },
+        addEventListener() {},
+    };
+
+    class MockNotification {
+        constructor(title, options) {
+            notifications.push({ title, options });
+            this.onclick = null;
+        }
+        close() {}
+    }
+    MockNotification.permission = notificationPermission;
+    MockNotification.requestPermission = async () => notificationPermission;
+
+    class MockWorker {
+        constructor() { this.onmessage = null; }
+        postMessage() {}
+        terminate() {}
+    }
+
+    const localStorage = {
+        getItem(k) { return storage.has(k) ? storage.get(k) : null; },
+        setItem(k, v) { storage.set(k, String(v)); },
+        clear() { storage.clear(); },
+    };
+
+    const navigator = {
+        serviceWorker: {
+            async getRegistrations() { return swRegistrations; },
+        },
+    };
+
+    const windowListeners = new Map();
     const context = {
         Date: ClockDate,
-        window: { isNativePlatform: native },
-        document: { getElementById(id) {
-            if (!elements.has(id)) elements.set(id, element());
-            return elements.get(id);
-        } },
-        updateText(id, value) { display[id] = value; },
-        formatTime(value) { return value.toTimeString().slice(0, 8); },
-        updateDynamicTitle() {},
-        showNotification(...args) { notifications.push(args); },
-        saveSettings() { saves += 1; },
-        console: { log() {} },
+        document,
+        localStorage,
+        navigator,
+        Notification: MockNotification,
+        Worker: MockWorker,
+        Blob: class MockBlob {},
+        URL: { createObjectURL: () => 'blob:mock', revokeObjectURL() {} },
+        console: { log() {}, warn() {}, error() {} },
+        alert(msg) { alerts.push(msg); },
+        confirm: () => true,
+        location: { reload() {} },
+        setTimeout,
+        clearTimeout,
     };
-    const initial = `
-        let fixedTimes = ${JSON.stringify(fixedTimes)};
-        let cooldownMinutes = 180;
-        let actionTimeSeconds = 30;
-        let notificationAdvanceSeconds = ${advance};
-        let nextNotificationTime = new Date(${oldTime.getTime()});
-        let lastNotifiedTime = ${alreadyNotified ? `new Date(${oldTime.getTime()})` : 'null'};
-        let lastCompletedTime = new Date(${localTime(18, 9).getTime()});
-        let isDelayedNotification = ${delayed};
-        let isDelayedBySleepTime = ${sleepDelayed};
-        let isMobile = ${mobile};
-        let isStandalone = ${standalone};
-        let autoUpdateNext = true;
-        let sleepTimeAutoUpdate = false;
-        let sleepTimeEnabled = ${sleepEnabled};
-        let sleepTimeStart = '15:00';
-        let sleepTimeEnd = '17:00';
-        let sleepTimeNotifyOnEnd = true;
-        let lastScheduledSource = 'completed';
-        let remindTitle = 'title';
-        let remindBody = 'body';
-        function snapshot() { return {
-            next: nextNotificationTime?.getTime(),
-            completed: lastCompletedTime?.getTime(),
-            notified: lastNotifiedTime?.getTime(),
-            delayed: isDelayedNotification,
-            source: lastScheduledSource,
-        }; }
-    `;
-    vm.runInNewContext(`${initial}\n${source.slice(fixedStart, timerStart)}\n${source.slice(sleepStart, sleepEnd)}\n${source.slice(recalculateStart, recalculateEnd)}\n${source.slice(timerStart, timerEnd)}\nthis.tick = updateTimerLogic; this.recalculate = recalculateNextNotificationTime; this.snapshot = snapshot;`, context);
+    context.window = {
+        Notification: MockNotification,
+        focus() {},
+        addEventListener(type, fn) {
+            if (!windowListeners.has(type)) windowListeners.set(type, []);
+            windowListeners.get(type).push(fn);
+        },
+    };
+
+    vm.createContext(context);
+    vm.runInContext(headInitScript, context);
+    vm.runInContext(`
+        ${mainAppScript}
+        this.__api = {
+            getState: () => ({
+                fixedTimes,
+                cooldownMinutes,
+                actionTimeSeconds,
+                notificationAdvanceSeconds,
+                sleepTimeEnabled,
+                sleepTimeStart,
+                sleepTimeEnd,
+                sleepTimeNotifyOnEnd,
+                sleepTimeAutoUpdate,
+                isDelayedBySleepTime,
+                notifyOnComplete,
+                showTitleTimer,
+                autoUpdateNext,
+                nextNotificationTime,
+                lastNotifiedTime,
+                lastCompletedTime,
+                isDelayedNotification,
+                lastScheduledSource,
+            }),
+            setState: (patch) => {
+                if ('fixedTimes' in patch) fixedTimes = patch.fixedTimes;
+                if ('cooldownMinutes' in patch) cooldownMinutes = patch.cooldownMinutes;
+                if ('actionTimeSeconds' in patch) actionTimeSeconds = patch.actionTimeSeconds;
+                if ('notificationAdvanceSeconds' in patch) notificationAdvanceSeconds = patch.notificationAdvanceSeconds;
+                if ('sleepTimeEnabled' in patch) sleepTimeEnabled = patch.sleepTimeEnabled;
+                if ('sleepTimeStart' in patch) sleepTimeStart = patch.sleepTimeStart;
+                if ('sleepTimeEnd' in patch) sleepTimeEnd = patch.sleepTimeEnd;
+                if ('sleepTimeNotifyOnEnd' in patch) sleepTimeNotifyOnEnd = patch.sleepTimeNotifyOnEnd;
+                if ('sleepTimeAutoUpdate' in patch) sleepTimeAutoUpdate = patch.sleepTimeAutoUpdate;
+                if ('isDelayedBySleepTime' in patch) isDelayedBySleepTime = patch.isDelayedBySleepTime;
+                if ('notifyOnComplete' in patch) notifyOnComplete = patch.notifyOnComplete;
+                if ('showTitleTimer' in patch) showTitleTimer = patch.showTitleTimer;
+                if ('autoUpdateNext' in patch) autoUpdateNext = patch.autoUpdateNext;
+                if ('nextNotificationTime' in patch) nextNotificationTime = patch.nextNotificationTime;
+                if ('lastNotifiedTime' in patch) lastNotifiedTime = patch.lastNotifiedTime;
+                if ('lastCompletedTime' in patch) lastCompletedTime = patch.lastCompletedTime;
+                if ('isDelayedNotification' in patch) isDelayedNotification = patch.isDelayedNotification;
+                if ('lastScheduledSource' in patch) lastScheduledSource = patch.lastScheduledSource;
+                if ('retroactiveBaseTime' in patch) retroactiveBaseTime = patch.retroactiveBaseTime;
+            },
+            loadSettings,
+            saveSettings,
+            applySleepTime,
+            recalculateNextNotificationTime,
+            updateTimerLogic,
+            updateDynamicTitle,
+            markCompleted,
+            confirmRetroactive,
+            unregisterLegacyServiceWorkers,
+            clampNotificationAdvanceSeconds,
+        };
+    `, context);
+
     return {
-        tick: () => context.tick(),
-        recalculate: (retroactive) => context.recalculate(retroactive),
-        state: () => context.snapshot(),
-        moveTo: (time) => { clock.now = time.getTime(); },
+        api: context.__api,
+        elements,
+        document,
+        localStorage,
         notifications,
-        display,
-        saves: () => saves,
+        alerts,
+        moveTo(time) { clock.now = time.getTime(); },
+        triggerLoad() {
+            const fns = windowListeners.get('load') || [];
+            fns.forEach((fn) => fn());
+        },
+        readSavedSettings() {
+            const raw = localStorage.getItem('cafeTouchSettings');
+            return raw ? JSON.parse(raw) : null;
+        },
+    };
+}
+
+function createTimer({
+    now,
+    oldTime = localTime(18, 12),
+    fixedTimes = ['04:00', '16:00'],
+    advance = 10,
+    sleepDelayed = false,
+    sleepEnabled = false,
+    delayed = true,
+    alreadyNotified = true,
+} = {}) {
+    const app = createAppHarness({ now });
+    app.api.setState({
+        fixedTimes,
+        cooldownMinutes: 180,
+        actionTimeSeconds: 30,
+        notificationAdvanceSeconds: advance,
+        nextNotificationTime: new Date(oldTime.getTime()),
+        lastNotifiedTime: alreadyNotified ? new Date(oldTime.getTime()) : null,
+        lastCompletedTime: new Date(localTime(18, 9).getTime()),
+        isDelayedNotification: delayed,
+        isDelayedBySleepTime: sleepDelayed,
+        autoUpdateNext: true,
+        sleepTimeAutoUpdate: false,
+        sleepTimeEnabled: sleepEnabled,
+        sleepTimeStart: '15:00',
+        sleepTimeEnd: '17:00',
+        sleepTimeNotifyOnEnd: true,
+        lastScheduledSource: 'completed',
+    });
+    // Sync DOM inputs so saveSettings() inside updateTimerLogic() does not overwrite state with default input values
+    app.elements.get('cooldownInput').value = '180';
+    app.elements.get('actionTimeInput').value = '30';
+    app.elements.get('notificationAdvanceInput').value = String(advance);
+    app.elements.get('sleepTimeEnabledInput').checked = sleepEnabled;
+    app.elements.get('sleepTimeStartInput').value = '15:00';
+    app.elements.get('sleepTimeEndInput').value = '17:00';
+    app.elements.get('sleepTimeNotifyOnEndInput').checked = true;
+    app.elements.get('sleepTimeAutoUpdateInput').checked = false;
+
+    return {
+        tick: () => app.api.updateTimerLogic(),
+        recalculate: (retroactive) => app.api.recalculateNextNotificationTime(retroactive),
+        state: () => {
+            const s = app.api.getState();
+            return {
+                next: s.nextNotificationTime?.getTime(),
+                completed: s.lastCompletedTime?.getTime(),
+                notified: s.lastNotifiedTime?.getTime(),
+                delayed: s.isDelayedNotification,
+                source: s.lastScheduledSource,
+            };
+        },
+        moveTo: (time) => app.moveTo(time),
+        notifications: app.notifications,
+        display: {
+            get statusDisplay() { return app.elements.get('statusDisplay').textContent; },
+        },
     };
 }
 
@@ -149,12 +426,9 @@ test('the PC fixed-time recovery window includes 60 seconds but excludes later t
     assert.equal(expired.notifications.length, 0);
 });
 
-test('without fixed times or on other platforms the delayed state stays unchanged', () => {
+test('without fixed times or during sleep time the delayed state stays unchanged', () => {
     for (const options of [
         { fixedTimes: [] },
-        { mobile: true },
-        { standalone: true },
-        { native: true },
         { sleepDelayed: true },
         { sleepEnabled: true },
     ]) {
@@ -168,8 +442,10 @@ test('without fixed times or on other platforms the delayed state stays unchange
 
 test('ordinary PC notification and retroactive delayed registration keep their existing flow', () => {
     const ordinary = createTimer({
-        now: localTime(18, 15, 59, 50), oldTime: localTime(18, 16),
-        delayed: false, alreadyNotified: false,
+        now: localTime(18, 15, 59, 50),
+        oldTime: localTime(18, 16),
+        delayed: false,
+        alreadyNotified: false,
     });
     ordinary.tick();
     assert.equal(ordinary.notifications.length, 1);
@@ -186,4 +462,215 @@ test('ordinary PC notification and retroactive delayed registration keep their e
     retroactive.tick();
     assert.deepEqual(retroactive.state(), registered);
     assert.equal(retroactive.notifications.length, 0);
+});
+
+test('applySleepTime handles same-day, overnight night-side, overnight morning-side, and same-hour overnight ranges', () => {
+    const app = createAppHarness();
+
+    // 1. 通常時間帯 (15:00〜17:00)
+    app.api.setState({ sleepTimeStart: '15:00', sleepTimeEnd: '17:00' });
+    assert.equal(app.api.applySleepTime(localTime(18, 14, 59, 59)).isInside, false);
+    const daytimeInside = app.api.applySleepTime(localTime(18, 15, 30));
+    assert.equal(daytimeInside.isInside, true);
+    assert.equal(daytimeInside.nextDate.getTime(), localTime(18, 17, 0, 0).getTime());
+    assert.equal(app.api.applySleepTime(localTime(18, 17, 0, 0)).isInside, false);
+
+    // 2. 日跨ぎ (23:00〜07:00)
+    app.api.setState({ sleepTimeStart: '23:00', sleepTimeEnd: '07:00' });
+    const nightSide = app.api.applySleepTime(localTime(18, 23, 30));
+    assert.equal(nightSide.isInside, true);
+    // 翌朝 07:00 になること（明後日にならないこと）
+    assert.equal(nightSide.nextDate.getTime(), localTime(19, 7, 0, 0).getTime());
+
+    const earlyMorningSide = app.api.applySleepTime(localTime(19, 2, 15));
+    assert.equal(earlyMorningSide.isInside, true);
+    assert.equal(earlyMorningSide.nextDate.getTime(), localTime(19, 7, 0, 0).getTime());
+
+    assert.equal(app.api.applySleepTime(localTime(19, 7, 0, 0)).isInside, false);
+    assert.equal(app.api.applySleepTime(localTime(19, 12, 0, 0)).isInside, false);
+
+    // 3. 同一時間内の日跨ぎ (07:30〜07:00)
+    app.api.setState({ sleepTimeStart: '07:30', sleepTimeEnd: '07:00' });
+    const sameHourNight = app.api.applySleepTime(localTime(18, 7, 45));
+    assert.equal(sameHourNight.isInside, true);
+    assert.equal(sameHourNight.nextDate.getTime(), localTime(19, 7, 0, 0).getTime());
+
+    const sameHourEarly = app.api.applySleepTime(localTime(18, 6, 50));
+    assert.equal(sameHourEarly.isInside, true);
+    assert.equal(sameHourEarly.nextDate.getTime(), localTime(18, 7, 0, 0).getTime());
+
+    assert.equal(app.api.applySleepTime(localTime(18, 7, 15)).isInside, false);
+    assert.equal(app.api.applySleepTime(localTime(18, 7, 0)).isInside, false);
+    assert.equal(app.api.applySleepTime(localTime(18, 7, 30)).isInside, true);
+
+    // 4. 同時刻指定は無効扱い
+    app.api.setState({ sleepTimeStart: '07:00', sleepTimeEnd: '07:00' });
+    assert.equal(app.api.applySleepTime(localTime(18, 7, 0)).isInside, false);
+});
+
+test('actionTimeSeconds = 0 is preserved on save/load and cooldownMinutes is validated', () => {
+    const app = createAppHarness({
+        now: localTime(18, 12),
+        storedSettings: {
+            fixedTimes: ['04:00', '16:00'],
+            cooldownMinutes: 120,
+            actionTimeSeconds: 0,
+        },
+    });
+    app.api.loadSettings();
+    assert.equal(app.api.getState().actionTimeSeconds, 0);
+    assert.equal(app.elements.get('actionTimeInput').value, 0);
+    assert.equal(app.api.getState().cooldownMinutes, 120);
+
+    // 無効値（0未満の cooldownMinutes、負の actionTimeSeconds）は安全なデフォルトへフォールバック
+    const invalidApp = createAppHarness({
+        now: localTime(18, 12),
+        storedSettings: {
+            fixedTimes: ['04:00', '16:00'],
+            cooldownMinutes: 0,
+            actionTimeSeconds: -5,
+        },
+    });
+    invalidApp.api.loadSettings();
+    assert.equal(invalidApp.api.getState().cooldownMinutes, 180);
+    assert.equal(invalidApp.api.getState().actionTimeSeconds, 30);
+});
+
+test('notificationAdvanceSeconds defaults to 0, clamps 0..120 on save/load, and advances PC notifications', () => {
+    // 1. デフォルトは 0 秒
+    const freshApp = createAppHarness({ now: localTime(18, 12) });
+    assert.equal(freshApp.api.getState().notificationAdvanceSeconds, 0);
+    freshApp.api.loadSettings();
+    assert.equal(freshApp.api.getState().notificationAdvanceSeconds, 0);
+    assert.equal(freshApp.elements.get('notificationAdvanceInput').value, 0);
+
+    // 2. 範囲クランプ（読み込み時・保存時）
+    const highApp = createAppHarness({
+        now: localTime(18, 12),
+        storedSettings: { notificationAdvanceSeconds: 999 },
+    });
+    highApp.api.loadSettings();
+    assert.equal(highApp.api.getState().notificationAdvanceSeconds, 120);
+
+    const lowApp = createAppHarness({
+        now: localTime(18, 12),
+        storedSettings: { notificationAdvanceSeconds: -10 },
+    });
+    lowApp.api.loadSettings();
+    assert.equal(lowApp.api.getState().notificationAdvanceSeconds, 0);
+
+    lowApp.elements.get('notificationAdvanceInput').value = '150';
+    lowApp.api.saveSettings();
+    assert.equal(lowApp.api.getState().notificationAdvanceSeconds, 120);
+    assert.equal(lowApp.readSavedSettings().notificationAdvanceSeconds, 120);
+
+    lowApp.elements.get('notificationAdvanceInput').value = '0';
+    lowApp.api.saveSettings();
+    assert.equal(lowApp.api.getState().notificationAdvanceSeconds, 0);
+    assert.equal(lowApp.readSavedSettings().notificationAdvanceSeconds, 0);
+
+    // 3. 正の値での前倒し通知 (15秒前)
+    const timer = createTimer({
+        now: localTime(18, 15, 59, 44),
+        oldTime: localTime(18, 16),
+        advance: 15,
+        delayed: false,
+        alreadyNotified: false,
+    });
+    timer.tick();
+    assert.equal(timer.notifications.length, 0);
+    timer.moveTo(localTime(18, 15, 59, 45));
+    timer.tick();
+    assert.equal(timer.notifications.length, 1);
+});
+
+test('markCompleted and confirmRetroactive do not crash when nextNotificationTime is null during sleepTimeNotifyOnEnd=false', () => {
+    const app = createAppHarness({
+        now: localTime(18, 22, 0),
+        storedSettings: {
+            fixedTimes: ['04:00', '16:00'],
+            cooldownMinutes: 180,
+            notifyOnComplete: true,
+            sleepTimeEnabled: true,
+            sleepTimeStart: '23:00',
+            sleepTimeEnd: '07:00',
+            sleepTimeNotifyOnEnd: false,
+        },
+    });
+    app.api.loadSettings();
+
+    // 22:00 完了 → 次回は 01:00（おやすみタイム中）かつ保留OFF → nextNotificationTime === null
+    assert.doesNotThrow(() => app.api.markCompleted());
+    assert.equal(app.api.getState().nextNotificationTime, null);
+    assert.equal(app.notifications.length, 1);
+    assert.match(app.notifications[0].options.body, /次回未設定（おやすみタイム中）/);
+
+    // 遡及登録でも同様にクラッシュせず安全に通知される
+    app.api.setState({ retroactiveBaseTime: localTime(18, 22, 0) });
+    app.elements.get('retroactiveTimeInput').value = '21:30';
+    assert.doesNotThrow(() => app.api.confirmRetroactive());
+    assert.equal(app.api.getState().nextNotificationTime, null);
+    assert.equal(app.notifications.length, 2);
+    assert.match(app.notifications[1].options.body, /次回未設定（おやすみタイム中）/);
+});
+
+test('confirmRetroactive guards against empty or invalid time input without throwing', () => {
+    const app = createAppHarness({ now: localTime(18, 14, 0) });
+    app.api.loadSettings();
+    const beforeCompleted = app.api.getState().lastCompletedTime;
+
+    app.elements.get('retroactiveTimeInput').value = '';
+    assert.doesNotThrow(() => app.api.confirmRetroactive());
+    assert.equal(app.api.getState().lastCompletedTime, beforeCompleted);
+    assert.equal(app.elements.get('retroactiveTimeInput').focused, true);
+
+    app.elements.get('retroactiveTimeInput').value = '99:99';
+    assert.doesNotThrow(() => app.api.confirmRetroactive());
+    assert.equal(app.api.getState().lastCompletedTime, beforeCompleted);
+});
+
+test('showTitleTimer toggle is saved, restored, and controls document.title', () => {
+    const app = createAppHarness({ now: localTime(18, 12, 0) });
+    app.api.loadSettings();
+    assert.equal(app.api.getState().showTitleTimer, true);
+
+    app.elements.get('showTitleTimerInput').checked = false;
+    app.api.saveSettings();
+    app.api.updateDynamicTitle();
+
+    assert.equal(app.api.getState().showTitleTimer, false);
+    assert.equal(app.readSavedSettings().showTitleTimer, false);
+    assert.equal(app.document.title, 'カフェタッチリマインダー');
+
+    // リロード相当で復元されること
+    const reloaded = createAppHarness({
+        now: localTime(18, 12, 0),
+        storedSettings: app.readSavedSettings(),
+    });
+    reloaded.api.loadSettings();
+    assert.equal(reloaded.api.getState().showTitleTimer, false);
+    assert.equal(reloaded.elements.get('showTitleTimerInput').checked, false);
+});
+
+test('corrupted localStorage JSON falls back safely to defaults without crashing', () => {
+    const app = createAppHarness({
+        now: localTime(18, 12, 0),
+        rawStoredString: '{invalid json',
+    });
+    assert.doesNotThrow(() => app.api.loadSettings());
+    assert.deepEqual([...app.api.getState().fixedTimes], ['04:00', '16:00']);
+    assert.equal(app.api.getState().cooldownMinutes, 180);
+    assert.equal(app.api.getState().actionTimeSeconds, 30);
+    assert.equal(app.api.getState().notificationAdvanceSeconds, 0);
+});
+
+test('unregisterLegacyServiceWorkers unregisters all legacy registrations on startup', async () => {
+    let unregistered = 0;
+    const regs = [
+        { async unregister() { unregistered += 1; return true; } },
+        { async unregister() { unregistered += 1; return true; } },
+    ];
+    const app = createAppHarness({ now: localTime(18, 12, 0), swRegistrations: regs });
+    await app.api.unregisterLegacyServiceWorkers();
+    assert.equal(unregistered, 2);
 });

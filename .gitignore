@@ -1,12 +1,9 @@
 # Cafe Touch Reminder .gitignore
 
-# Cloudflare & Node.js
+# Node.js
 node_modules/
-.wrangler/
 dist/
-.dev.vars
 .env
-.env.test
 
 # Logs
 npm-debug.log*
@@ -29,16 +26,6 @@ Thumbs.db
 .vscode/
 .idea/
 .gemini/
-
-cap-bundle.js
-
-# Electron / Windows App builds
-windows-app/UserData/
-windows-app/win-unpacked/
-windows-app/builder-*.y*ml
-windows-app/*.exe
-windows-app/*.zip
-windows-app/*.blockmap
 
 # Playwright reports and temporary debug files
 playwright-report/
