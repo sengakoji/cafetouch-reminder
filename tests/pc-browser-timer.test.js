@@ -370,8 +370,9 @@ function createAppHarness({
                 autoUpdateNext,
                 nextNotificationTime,
                 lastNotifiedTime,
+                actualNotifiedAt,
                 lastCompletedTime,
-                isDelayedNotification,
+                isSilentWaiting,
                 isTimerReset,
                 lastScheduledSource,
             }),
@@ -396,8 +397,9 @@ function createAppHarness({
                 if ('autoUpdateNext' in patch) autoUpdateNext = patch.autoUpdateNext;
                 if ('nextNotificationTime' in patch) nextNotificationTime = patch.nextNotificationTime;
                 if ('lastNotifiedTime' in patch) lastNotifiedTime = patch.lastNotifiedTime;
+                if ('actualNotifiedAt' in patch) actualNotifiedAt = patch.actualNotifiedAt;
                 if ('lastCompletedTime' in patch) lastCompletedTime = patch.lastCompletedTime;
-                if ('isDelayedNotification' in patch) isDelayedNotification = patch.isDelayedNotification;
+                if ('isSilentWaiting' in patch) isSilentWaiting = patch.isSilentWaiting;
                 if ('isTimerReset' in patch) isTimerReset = patch.isTimerReset;
                 if ('lastScheduledSource' in patch) lastScheduledSource = patch.lastScheduledSource;
                 if ('retroactiveBaseTime' in patch) retroactiveBaseTime = patch.retroactiveBaseTime;
@@ -448,148 +450,360 @@ function createAppHarness({
 function createTimer({
     now,
     oldTime = localTime(18, 12),
+    lastCompleted = localTime(18, 9),
     fixedTimes = ['04:00', '16:00'],
+    cooldown = 180,
+    actionTime = 30,
     advance = 10,
+    autoUpdate = true,
     sleepDelayed = false,
     sleepEnabled = false,
-    delayed = true,
-    alreadyNotified = true,
+    sleepStart = '15:00',
+    sleepEnd = '17:00',
+    sleepNotifyOnEnd = true,
+    sleepAutoUpdate = false,
+    silentWaiting = false,
+    alreadyNotified = false,
+    actualNotifiedAt = null,
+    source = 'completed',
 } = {}) {
     const app = createAppHarness({ now });
     app.api.setState({
         fixedTimes,
-        cooldownMinutes: 180,
-        actionTimeSeconds: 30,
+        cooldownMinutes: cooldown,
+        actionTimeSeconds: actionTime,
         notificationAdvanceSeconds: advance,
-        nextNotificationTime: new Date(oldTime.getTime()),
-        lastNotifiedTime: alreadyNotified ? new Date(oldTime.getTime()) : null,
-        lastCompletedTime: new Date(localTime(18, 9).getTime()),
-        isDelayedNotification: delayed,
+        nextNotificationTime: oldTime ? new Date(oldTime.getTime()) : null,
+        lastNotifiedTime: alreadyNotified && oldTime ? new Date(oldTime.getTime()) : null,
+        actualNotifiedAt: actualNotifiedAt ? new Date(actualNotifiedAt.getTime()) : null,
+        lastCompletedTime: lastCompleted ? new Date(lastCompleted.getTime()) : null,
+        isSilentWaiting: silentWaiting,
         isDelayedBySleepTime: sleepDelayed,
-        autoUpdateNext: true,
-        sleepTimeAutoUpdate: false,
+        autoUpdateNext: autoUpdate,
+        sleepTimeAutoUpdate: sleepAutoUpdate,
         sleepTimeEnabled: sleepEnabled,
-        sleepTimeStart: '15:00',
-        sleepTimeEnd: '17:00',
-        sleepTimeNotifyOnEnd: true,
-        lastScheduledSource: 'completed',
+        sleepTimeStart: sleepStart,
+        sleepTimeEnd: sleepEnd,
+        sleepTimeNotifyOnEnd: sleepNotifyOnEnd,
+        lastScheduledSource: source,
     });
     // Sync DOM inputs so saveSettings() inside updateTimerLogic() does not overwrite state with default input values
-    app.elements.get('cooldownInput').value = '180';
-    app.elements.get('actionTimeInput').value = '30';
+    app.elements.get('cooldownInput').value = String(cooldown);
+    app.elements.get('actionTimeInput').value = String(actionTime);
     app.elements.get('notificationAdvanceInput').value = String(advance);
+    app.elements.get('autoUpdateNextInput').checked = autoUpdate;
     app.elements.get('sleepTimeEnabledInput').checked = sleepEnabled;
-    app.elements.get('sleepTimeStartInput').value = '15:00';
-    app.elements.get('sleepTimeEndInput').value = '17:00';
-    app.elements.get('sleepTimeNotifyOnEndInput').checked = true;
-    app.elements.get('sleepTimeAutoUpdateInput').checked = false;
+    app.elements.get('sleepTimeStartInput').value = sleepStart;
+    app.elements.get('sleepTimeEndInput').value = sleepEnd;
+    app.elements.get('sleepTimeNotifyOnEndInput').checked = sleepNotifyOnEnd;
+    app.elements.get('sleepTimeAutoUpdateInput').checked = sleepAutoUpdate;
 
     return {
+        app,
         tick: () => app.api.updateTimerLogic(),
         recalculate: (retroactive) => app.api.recalculateNextNotificationTime(retroactive),
         state: () => {
             const s = app.api.getState();
             return {
-                next: s.nextNotificationTime?.getTime(),
-                completed: s.lastCompletedTime?.getTime(),
-                notified: s.lastNotifiedTime?.getTime(),
-                delayed: s.isDelayedNotification,
+                next: s.nextNotificationTime?.getTime() ?? null,
+                completed: s.lastCompletedTime?.getTime() ?? null,
+                notified: s.lastNotifiedTime?.getTime() ?? null,
+                actualNotifiedAt: s.actualNotifiedAt?.getTime() ?? null,
+                silentWaiting: s.isSilentWaiting,
+                sleepDelayed: s.isDelayedBySleepTime,
+                timerReset: s.isTimerReset,
                 source: s.lastScheduledSource,
             };
         },
         moveTo: (time) => app.moveTo(time),
         notifications: app.notifications,
         display: {
+            get timer() { return app.elements.get('timer').textContent; },
             get statusDisplay() { return app.elements.get('statusDisplay').textContent; },
+            get nextTouchDisplay() { return app.elements.get('nextTouchDisplay').textContent; },
+            get title() { return app.document.title; },
         },
     };
 }
 
-test('delayed PC timer waits for a future fixed time, fires once, then completes and schedules normally', () => {
-    const timer = createTimer({ now: localTime(18, 15, 30) });
-    const old = timer.state();
-    timer.tick();
-    assert.deepEqual(timer.state(), old);
-    assert.equal(timer.display.statusDisplay, 'タッチ待機中...');
-    timer.moveTo(localTime(18, 15, 59, 49));
-    timer.tick();
-    assert.equal(timer.notifications.length, 0);
+test('short delay (< cooldown) fires notification and auto-updates from actual notification time + actionTime', () => {
+    const timer = createTimer({
+        now: localTime(18, 19, 2, 0),
+        oldTime: localTime(18, 19, 0, 30),
+        lastCompleted: localTime(18, 16, 0, 30),
+        advance: 0,
+        actionTime: 30,
+    });
 
-    timer.moveTo(localTime(18, 15, 59, 50));
+    // 90秒遅れで復帰 → 停止せず通知を発火し、実通知時刻(19:02:00)から30秒の操作待機へ入る
     timer.tick();
     assert.equal(timer.notifications.length, 1);
-    assert.equal(timer.state().next, localTime(18, 16).getTime());
-    assert.equal(timer.state().source, 'fixed');
-    assert.equal(timer.state().delayed, false);
-    assert.equal(timer.state().completed, old.completed);
+    assert.equal(timer.state().notified, localTime(18, 19, 0, 30).getTime());
+    assert.equal(timer.state().actualNotifiedAt, localTime(18, 19, 2, 0).getTime());
+    assert.equal(timer.display.statusDisplay, 'カフェタッチ中... (30s)');
+
+    // 29秒後はまだ操作待機中、通知も重複しない
+    timer.moveTo(localTime(18, 19, 2, 29));
     timer.tick();
     assert.equal(timer.notifications.length, 1);
-
-    timer.moveTo(localTime(18, 16, 0, 29));
-    timer.tick();
-    assert.equal(timer.state().completed, old.completed);
-    timer.moveTo(localTime(18, 16, 0, 30));
-    timer.tick();
     assert.equal(timer.state().completed, localTime(18, 16, 0, 30).getTime());
-    assert.equal(timer.state().next, localTime(18, 19, 0, 30).getTime());
-    assert.equal(timer.state().delayed, false);
+    assert.equal(timer.display.statusDisplay, 'カフェタッチ中... (1s)');
+
+    // 30秒後に実通知時刻 + 操作時間(19:02:30)で自動完了し、次回は22:02:30になる
+    timer.moveTo(localTime(18, 19, 2, 30));
+    timer.tick();
     assert.equal(timer.notifications.length, 1);
+    assert.equal(timer.state().completed, localTime(18, 19, 2, 30).getTime());
+    assert.equal(timer.state().next, localTime(18, 22, 2, 30).getTime());
+    assert.equal(timer.state().actualNotifiedAt, null);
+    assert.equal(timer.state().source, 'completed');
 });
 
-test('stale fixed times never recover or replay after weeks away', () => {
-    const oldTime = localTime(1, 12);
-    const timer = createTimer({ now: localTime(18, 17), oldTime });
-    const old = timer.state();
+test('delay threshold uses cooldownMinutes: 1s below auto-updates, exact cooldown resyncs quietly to next fixed time', () => {
+    // クールタイム(180分) - 1秒遅れ → 短時間遅延として通知＋自動更新
+    const justBefore = createTimer({
+        now: localTime(18, 21, 59, 59),
+        oldTime: localTime(18, 19, 0, 0),
+        lastCompleted: localTime(18, 16, 0, 0),
+        advance: 0,
+        actionTime: 30,
+    });
+    justBefore.tick();
+    assert.equal(justBefore.notifications.length, 1);
+    assert.equal(justBefore.display.statusDisplay, 'カフェタッチ中... (30s)');
+
+    // ちょうどクールタイム(180分)遅れ → 長期遅延として通知せず次の固定時刻(翌04:00)へ再同期
+    const exactCooldown = createTimer({
+        now: localTime(18, 22, 0, 0),
+        oldTime: localTime(18, 19, 0, 0),
+        lastCompleted: localTime(18, 16, 0, 0),
+        advance: 0,
+        actionTime: 30,
+    });
+    exactCooldown.tick();
+    assert.equal(exactCooldown.notifications.length, 0);
+    assert.equal(exactCooldown.state().next, localTime(19, 4, 0, 0).getTime());
+    assert.equal(exactCooldown.state().source, 'fixed');
+    assert.equal(exactCooldown.display.statusDisplay, 'いつでもタッチ可能');
+    assert.equal(exactCooldown.display.title, '☕ カフェタッチリマインダー');
+});
+
+test('actualNotifiedAt persists across reload during delayed action wait', () => {
+    const app = createAppHarness({
+        now: localTime(18, 19, 2, 0),
+        storedSettings: {
+            fixedTimes: ['04:00', '16:00'],
+            cooldownMinutes: 180,
+            actionTimeSeconds: 30,
+            autoUpdateNext: true,
+            nextNotificationTime: localTime(18, 19, 0, 30).toISOString(),
+            lastCompletedTime: localTime(18, 16, 0, 30).toISOString(),
+            lastScheduledSource: 'completed',
+        },
+    });
+    app.api.loadSettings();
+    assert.equal(app.notifications.length, 1);
+    assert.equal(app.readSavedSettings().actualNotifiedAt, localTime(18, 19, 2, 0).toISOString());
+
+    // 10秒後(19:02:10)にリロードしても即完了せず残り20秒の操作待機を継続すること
+    const reloaded = createAppHarness({
+        now: localTime(18, 19, 2, 10),
+        storedSettings: app.readSavedSettings(),
+    });
+    reloaded.api.loadSettings();
+    assert.equal(reloaded.notifications.length, 0);
+    assert.equal(reloaded.elements.get('statusDisplay').textContent, 'カフェタッチ中... (20s)');
+    assert.equal(reloaded.api.getState().lastCompletedTime.getTime(), localTime(18, 16, 0, 30).getTime());
+
+    // 19:02:30 に正しく自動完了すること
+    reloaded.moveTo(localTime(18, 19, 2, 30));
+    reloaded.api.updateTimerLogic();
+    assert.equal(reloaded.api.getState().lastCompletedTime.getTime(), localTime(18, 19, 2, 30).getTime());
+    assert.equal(reloaded.api.getState().nextNotificationTime.getTime(), localTime(18, 22, 2, 30).getTime());
+    assert.equal(reloaded.api.getState().actualNotifiedAt, null);
+});
+
+test('early advance notification still waits until scheduled time + actionTime even when actionTime < advance', () => {
+    const timer = createTimer({
+        now: localTime(18, 15, 59, 50),
+        oldTime: localTime(18, 16, 0, 0),
+        lastCompleted: localTime(18, 13, 0, 0),
+        advance: 10,
+        actionTime: 5,
+        source: 'fixed',
+    });
+
+    // 15:59:50 に前倒し通知が発火するが、操作待機は予定時刻(16:00:00)から始まる
     timer.tick();
+    assert.equal(timer.notifications.length, 1);
+    assert.equal(timer.display.statusDisplay, '');
+    assert.equal(timer.display.timer, '00:00:10');
+
+    // 15:59:55（実通知+5秒）でも予定時刻前なので完了しない
+    timer.moveTo(localTime(18, 15, 59, 55));
     timer.tick();
-    assert.deepEqual(timer.state(), old);
+    assert.equal(timer.state().completed, localTime(18, 13, 0, 0).getTime());
+    assert.equal(timer.display.statusDisplay, '');
+    assert.equal(timer.display.timer, '00:00:05');
+
+    // 16:00:00 から5秒間の操作待機に入り、16:00:05 に完了する
+    timer.moveTo(localTime(18, 16, 0, 0));
+    timer.tick();
+    assert.equal(timer.display.statusDisplay, 'カフェタッチ中... (5s)');
+
+    timer.moveTo(localTime(18, 16, 0, 5));
+    timer.tick();
+    assert.equal(timer.state().completed, localTime(18, 16, 0, 5).getTime());
+    assert.equal(timer.state().next, localTime(18, 19, 0, 5).getTime());
+});
+
+test('long delay (>= cooldown) resyncs quietly to next fixed time, shows anytime touch even when diff < cooldown, and resumes on next reset', () => {
+    // 1. 16:00完了→19:00予定→深夜02:00復帰（次の固定時刻04:00まで2時間 < クールタイム3時間）
+    const lateNight = createTimer({
+        now: localTime(19, 2, 0, 0),
+        oldTime: localTime(18, 19, 0, 0),
+        lastCompleted: localTime(18, 16, 0, 0),
+        advance: 0,
+    });
+    lateNight.tick();
+    assert.equal(lateNight.notifications.length, 0);
+    assert.equal(lateNight.state().next, localTime(19, 4, 0, 0).getTime());
+    assert.equal(lateNight.state().source, 'fixed');
+    assert.equal(lateNight.state().completed, localTime(18, 16, 0, 0).getTime());
+    assert.equal(lateNight.display.timer, '00:00:00');
+    assert.equal(lateNight.display.statusDisplay, 'いつでもタッチ可能');
+    assert.equal(lateNight.display.title, '☕ カフェタッチリマインダー');
+
+    // 04:00 になれば普通に通知が1回発火し、自動更新が再開する
+    lateNight.moveTo(localTime(19, 4, 0, 0));
+    lateNight.tick();
+    assert.equal(lateNight.notifications.length, 1);
+    assert.equal(lateNight.display.statusDisplay, 'カフェタッチ中... (30s)');
+    lateNight.moveTo(localTime(19, 4, 0, 30));
+    lateNight.tick();
+    assert.equal(lateNight.state().completed, localTime(19, 4, 0, 30).getTime());
+    assert.equal(lateNight.state().next, localTime(19, 7, 0, 30).getTime());
+
+    // 2. 数週間ぶりの復帰でも古い通知をリプレイせず、次の未来の固定時刻へ再同期する
+    const weeksAway = createTimer({
+        now: localTime(18, 17, 0, 0),
+        oldTime: localTime(1, 12, 0, 0),
+        lastCompleted: localTime(1, 9, 0, 0),
+        advance: 0,
+    });
+    weeksAway.tick();
+    weeksAway.tick();
+    assert.equal(weeksAway.notifications.length, 0);
+    assert.equal(weeksAway.state().next, localTime(19, 4, 0, 0).getTime());
+    assert.equal(weeksAway.display.statusDisplay, 'いつでもタッチ可能');
+
+    // 3. 固定リセット時刻が未設定の長期遅延は静かに resetTimer() で停止する
+    const noFixed = createTimer({
+        now: localTime(19, 9, 0, 0),
+        oldTime: localTime(18, 19, 0, 0),
+        lastCompleted: localTime(18, 16, 0, 0),
+        fixedTimes: [],
+    });
+    noFixed.tick();
+    assert.equal(noFixed.notifications.length, 0);
+    assert.equal(noFixed.state().next, null);
+    assert.equal(noFixed.state().timerReset, true);
+    assert.equal(noFixed.display.statusDisplay, 'タイマー未設定');
+});
+
+test('sleeping past cooldown during action wait after notification resyncs quietly instead of completing in the past', () => {
+    const timer = createTimer({
+        now: localTime(19, 9, 0, 0),
+        oldTime: localTime(18, 19, 0, 0),
+        lastCompleted: localTime(18, 16, 0, 0),
+        alreadyNotified: true,
+        actualNotifiedAt: localTime(18, 19, 0, 0),
+        advance: 0,
+    });
+
+    timer.tick();
     assert.equal(timer.notifications.length, 0);
-    assert.equal(timer.display.statusDisplay, 'タッチ待機中...');
-
-    timer.moveTo(localTime(19, 15, 30));
-    timer.tick();
-    assert.deepEqual(timer.state(), old);
-    timer.moveTo(localTime(19, 16));
-    timer.tick();
-    assert.equal(timer.notifications.length, 1);
-    assert.equal(timer.state().next, localTime(19, 16).getTime());
+    assert.equal(timer.state().completed, localTime(18, 16, 0, 0).getTime());
+    assert.equal(timer.state().next, localTime(19, 16, 0, 0).getTime());
+    assert.equal(timer.state().source, 'fixed');
+    assert.equal(timer.display.statusDisplay, 'いつでもタッチ可能');
 });
 
-test('the PC fixed-time recovery window includes 60 seconds but excludes later times', () => {
-    const inWindow = createTimer({ now: localTime(18, 16, 1) });
-    inWindow.tick();
-    assert.equal(inWindow.notifications.length, 1);
-    const expired = createTimer({ now: localTime(18, 16, 1, 1) });
-    const old = expired.state();
-    expired.tick();
-    assert.deepEqual(expired.state(), old);
-    assert.equal(expired.notifications.length, 0);
+test('delayed resume respects manual update, sleep time, and initial uncompleted placeholder', () => {
+    // 1. 手動更新モード（autoUpdateNext = false）は短時間遅延で通知後「タッチ待機中...」で止まる
+    const manual = createTimer({
+        now: localTime(18, 19, 5, 0),
+        oldTime: localTime(18, 19, 0, 0),
+        lastCompleted: localTime(18, 16, 0, 0),
+        autoUpdate: false,
+        advance: 0,
+    });
+    manual.tick();
+    assert.equal(manual.notifications.length, 1);
+    assert.equal(manual.display.statusDisplay, 'タッチ待機中...');
+    manual.moveTo(localTime(18, 19, 6, 0));
+    manual.tick();
+    assert.equal(manual.state().completed, localTime(18, 16, 0, 0).getTime());
+    assert.equal(manual.display.statusDisplay, 'タッチ待機中...');
+
+    // 2. おやすみ明けの遅延通知で sleepTimeAutoUpdate = false なら通知後に「タッチ待機中...」で止まる
+    const sleepEndManual = createTimer({
+        now: localTime(19, 7, 5, 0),
+        oldTime: localTime(19, 7, 0, 0),
+        lastCompleted: localTime(18, 22, 0, 0),
+        sleepEnabled: true,
+        sleepStart: '23:00',
+        sleepEnd: '07:00',
+        sleepDelayed: true,
+        sleepAutoUpdate: false,
+        advance: 0,
+    });
+    sleepEndManual.tick();
+    assert.equal(sleepEndManual.notifications.length, 1);
+    assert.equal(sleepEndManual.display.statusDisplay, 'タッチ待機中...');
+    sleepEndManual.moveTo(localTime(19, 7, 6, 0));
+    sleepEndManual.tick();
+    assert.equal(sleepEndManual.state().completed, localTime(18, 22, 0, 0).getTime());
+
+    // 3. おやすみタイム外だった予定が遅延しておやすみタイム中に復帰した場合は通知せず終了時刻へ保留
+    const delayedIntoSleep = createTimer({
+        now: localTime(18, 23, 10, 0),
+        oldTime: localTime(18, 22, 50, 0),
+        lastCompleted: localTime(18, 19, 50, 0),
+        sleepEnabled: true,
+        sleepStart: '23:00',
+        sleepEnd: '07:00',
+        sleepNotifyOnEnd: true,
+        advance: 0,
+    });
+    delayedIntoSleep.tick();
+    assert.equal(delayedIntoSleep.notifications.length, 0);
+    assert.equal(delayedIntoSleep.state().next, localTime(19, 7, 0, 0).getTime());
+    assert.equal(delayedIntoSleep.state().sleepDelayed, true);
+
+    // 4. 初回未完了（lastCompletedTime = null）では「いつでもタッチ可能」や ☕ タイトルにならない
+    const initialUncompleted = createTimer({
+        now: localTime(18, 14, 0, 0),
+        oldTime: localTime(18, 16, 0, 0),
+        lastCompleted: null,
+        source: 'fixed',
+        advance: 0,
+    });
+    initialUncompleted.tick();
+    assert.equal(initialUncompleted.display.statusDisplay, '');
+    assert.equal(initialUncompleted.display.title, '(120分) カフェタッチリマインダー');
 });
 
-test('without fixed times or during sleep time the delayed state stays unchanged', () => {
-    for (const options of [
-        { fixedTimes: [] },
-        { sleepDelayed: true },
-        { sleepEnabled: true },
-    ]) {
-        const timer = createTimer({ now: localTime(18, 16), ...options });
-        const old = timer.state();
-        timer.tick();
-        assert.deepEqual(timer.state(), old, JSON.stringify(options));
-        assert.equal(timer.notifications.length, 0, JSON.stringify(options));
-    }
-});
-
-test('ordinary PC notification and retroactive delayed registration keep their existing flow', () => {
+test('ordinary PC notification and retroactive silent waiting keep their existing flow', () => {
     const ordinary = createTimer({
         now: localTime(18, 15, 59, 50),
         oldTime: localTime(18, 16),
-        delayed: false,
+        advance: 10,
         alreadyNotified: false,
     });
     ordinary.tick();
     assert.equal(ordinary.notifications.length, 1);
-    assert.equal(ordinary.state().delayed, false);
+    assert.equal(ordinary.state().silentWaiting, false);
     ordinary.moveTo(localTime(18, 16, 0, 30));
     ordinary.tick();
     assert.equal(ordinary.state().next, localTime(18, 19, 0, 30).getTime());
@@ -598,10 +812,11 @@ test('ordinary PC notification and retroactive delayed registration keep their e
     retroactive.recalculate(true);
     const registered = retroactive.state();
     assert.equal(registered.next, localTime(18, 12).getTime());
-    assert.equal(registered.delayed, true);
+    assert.equal(registered.silentWaiting, true);
     retroactive.tick();
     assert.deepEqual(retroactive.state(), registered);
     assert.equal(retroactive.notifications.length, 0);
+    assert.equal(retroactive.display.statusDisplay, 'タッチ待機中...');
 });
 
 test('applySleepTime handles same-day, overnight night-side, overnight morning-side, and same-hour overnight ranges', () => {
@@ -714,7 +929,6 @@ test('notificationAdvanceSeconds defaults to 0, clamps 0..120 on save/load, and 
         now: localTime(18, 15, 59, 44),
         oldTime: localTime(18, 16),
         advance: 15,
-        delayed: false,
         alreadyNotified: false,
     });
     timer.tick();

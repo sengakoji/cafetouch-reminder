@@ -1414,8 +1414,9 @@
         let themeMode = 'system';
         let nextNotificationTime = null;
         let lastNotifiedTime = null;
+        let actualNotifiedAt = null;
         let lastCompletedTime = null;
-        let isDelayedNotification = false;
+        let isSilentWaiting = false;
         let isTimerReset = false;
 
         let remindTitle = "カフェタッチの時間です！";
@@ -1579,8 +1580,9 @@
                 sleepTimeAutoUpdate = settings.sleepTimeAutoUpdate || false;
                 nextNotificationTime = parseStoredDate(settings.nextNotificationTime);
                 lastNotifiedTime = parseStoredDate(settings.lastNotifiedTime);
+                actualNotifiedAt = parseStoredDate(settings.actualNotifiedAt);
                 lastCompletedTime = parseStoredDate(settings.lastCompletedTime);
-                isDelayedNotification = settings.isDelayedNotification || false;
+                isSilentWaiting = settings.isSilentWaiting || false;
                 isTimerReset = settings.isTimerReset || false;
 
                 remindTitle = settings.remindTitle || "カフェタッチの時間です！";
@@ -1692,8 +1694,9 @@
                 sleepTimeEnabled, sleepTimeStart, sleepTimeEnd, sleepTimeNotifyOnEnd, sleepTimeAutoUpdate,
                 nextNotificationTime: nextNotificationTime ? nextNotificationTime.toISOString() : null,
                 lastNotifiedTime: lastNotifiedTime ? lastNotifiedTime.toISOString() : null,
+                actualNotifiedAt: actualNotifiedAt ? actualNotifiedAt.toISOString() : null,
                 lastCompletedTime: lastCompletedTime ? lastCompletedTime.toISOString() : null,
-                isDelayedNotification, isTimerReset,
+                isSilentWaiting, isTimerReset,
                 remindTitle, remindBody, completeTitle,
                 lastScheduledSource, primaryColor, textColor,
                 isDelayedBySleepTime
@@ -1877,7 +1880,8 @@
             }
 
             lastNotifiedTime = null;
-            isDelayedNotification = false;
+            actualNotifiedAt = null;
+            isSilentWaiting = false;
             isTimerReset = false;
             document.getElementById('completedBtn').classList.remove('btn-emphasis');
             document.getElementById('autoUpdateBar').style.width = '0%';
@@ -1885,7 +1889,7 @@
             // 遡及登録時、すでに時間を過ぎていたら即座に「通知済み」にしてサイレント待機モードにする
             if (isRetroactive && nextNotificationTime && nextNotificationTime <= now) {
                 lastNotifiedTime = nextNotificationTime;
-                isDelayedNotification = true;
+                isSilentWaiting = true;
             }
 
             // おやすみタイムの適用
@@ -1975,7 +1979,8 @@
             lastCompletedTime = null;
             nextNotificationTime = null;
             lastNotifiedTime = null;
-            isDelayedNotification = false;
+            actualNotifiedAt = null;
+            isSilentWaiting = false;
             isDelayedBySleepTime = false;
             isTimerReset = true;
             document.getElementById('completedBtn').classList.remove('btn-emphasis');
@@ -2036,24 +2041,67 @@
             return prevTime;
         }
 
-        function updateTimerLogic(forceUpdate = false) {
-            const now = new Date();
+        function isSleepTimeConfigured() {
+            return Boolean(sleepTimeEnabled && sleepTimeStart && sleepTimeEnd && sleepTimeStart !== sleepTimeEnd);
+        }
 
-            // PCブラウザの遅延待機中は、現在届けられる固定時刻だけを新しい通知対象にする。
-            if (isDelayedNotification && !isDelayedBySleepTime && nextNotificationTime && fixedTimes.length > 0) {
-                const delayThreshold = 60000;
-                const fixedTime = getNextFixedTime(new Date(now.getTime() - delayThreshold - 1));
-                if (fixedTime && fixedTime > nextNotificationTime &&
-                    (!lastNotifiedTime || fixedTime.getTime() !== lastNotifiedTime.getTime()) &&
-                    now >= fixedTime.getTime() - notificationAdvanceSeconds * 1000 &&
-                    now <= fixedTime.getTime() + delayThreshold &&
-                    !(sleepTimeEnabled && sleepTimeStart && sleepTimeEnd && sleepTimeStart !== sleepTimeEnd &&
-                        applySleepTime(fixedTime).isInside)) {
-                    nextNotificationTime = fixedTime;
-                    lastScheduledSource = 'fixed';
-                }
+        function isAnytimeTouchAvailable(now) {
+            if (!lastCompletedTime || !nextNotificationTime) return false;
+            const cooldownMs = cooldownMinutes * 60 * 1000;
+            const timeSinceLastComplete = now - lastCompletedTime;
+            if (lastScheduledSource === 'fixed' && timeSinceLastComplete >= cooldownMs) {
+                return true;
+            }
+            const nextResetAfterTouch = getNextFixedTime(lastCompletedTime);
+            if (nextResetAfterTouch && nextResetAfterTouch <= now) {
+                return true;
+            }
+            return false;
+        }
+
+        function resyncAfterLongDelay(now) {
+            if (fixedTimes.length === 0) {
+                resetTimer();
+                return;
             }
 
+            const nextFixed = getNextFixedTime(now);
+            if (!nextFixed) {
+                resetTimer();
+                return;
+            }
+
+            nextNotificationTime = nextFixed;
+            lastScheduledSource = 'fixed';
+            lastNotifiedTime = null;
+            actualNotifiedAt = null;
+            isSilentWaiting = false;
+            isTimerReset = false;
+
+            if (isSleepTimeConfigured()) {
+                const sleepResult = applySleepTime(nextNotificationTime);
+                if (sleepResult.isInside) {
+                    if (sleepTimeNotifyOnEnd) {
+                        nextNotificationTime = sleepResult.nextDate;
+                        isDelayedBySleepTime = true;
+                    } else {
+                        nextNotificationTime = null;
+                        isDelayedBySleepTime = false;
+                    }
+                } else {
+                    isDelayedBySleepTime = false;
+                }
+            } else {
+                isDelayedBySleepTime = false;
+            }
+
+            document.getElementById('completedBtn').classList.remove('btn-emphasis');
+            document.getElementById('autoUpdateBar').style.width = '0%';
+            saveSettings();
+        }
+
+        function updateTimerLogic(forceUpdate = false) {
+            const now = new Date();
             const lastTouchText = lastCompletedTime ? formatTime(lastCompletedTime) : '00:00:00';
             const nextTouchText = nextNotificationTime ? formatTime(nextNotificationTime) : '00:00:00';
 
@@ -2079,22 +2127,48 @@
 
             const timeSinceScheduled = now - nextNotificationTime;
             const actionWaitMs = actionTimeSeconds * 1000;
+            const delayLimitMs = cooldownMinutes * 60 * 1000;
+            const isAlreadyNotified = Boolean(lastNotifiedTime && lastNotifiedTime.getTime() === nextNotificationTime.getTime());
 
-            // 1. 通知の発信判定
-            if (timeSinceScheduled >= -(notificationAdvanceSeconds * 1000)) {
-                if (!lastNotifiedTime || lastNotifiedTime.getTime() !== nextNotificationTime.getTime()) {
-                    const delayThreshold = 60000;
-                    isDelayedNotification = (timeSinceScheduled > delayThreshold);
-
-                    showNotification(remindTitle, remindBody, 'remind');
-                    lastNotifiedTime = nextNotificationTime;
-                    saveSettings();
+            // 1. 通知の発信判定（遡及サイレント待機中は通知・再同期を行わない）
+            if (!isSilentWaiting && !isAlreadyNotified && timeSinceScheduled >= -(notificationAdvanceSeconds * 1000)) {
+                // クールタイム以上の長期遅延は古い通知を出さず、次の未来の固定リセット時刻へ静かに再同期する
+                if (timeSinceScheduled >= delayLimitMs) {
+                    resyncAfterLongDelay(now);
+                    updateTimerLogic(true);
+                    return;
                 }
+
+                // 遅延復帰した現在時刻がおやすみタイム中なら、通知・自動更新を保留する
+                if (timeSinceScheduled > 0 && isSleepTimeConfigured()) {
+                    const currentSleep = applySleepTime(now);
+                    if (currentSleep.isInside) {
+                        if (sleepTimeNotifyOnEnd) {
+                            nextNotificationTime = currentSleep.nextDate;
+                            isDelayedBySleepTime = true;
+                        } else {
+                            nextNotificationTime = null;
+                            isDelayedBySleepTime = false;
+                        }
+                        lastNotifiedTime = null;
+                        actualNotifiedAt = null;
+                        document.getElementById('completedBtn').classList.remove('btn-emphasis');
+                        document.getElementById('autoUpdateBar').style.width = '0%';
+                        saveSettings();
+                        updateTimerLogic(true);
+                        return;
+                    }
+                }
+
+                showNotification(remindTitle, remindBody, 'remind');
+                lastNotifiedTime = nextNotificationTime;
+                actualNotifiedAt = new Date(now.getTime());
+                saveSettings();
             }
 
-            // 2. 手動操作待ちモード（または遡及登録後の即時待機）
+            // 2. 手動操作待ちモード（または遡及登録後のサイレント待機）
             const effectiveAutoUpdate = isDelayedBySleepTime ? sleepTimeAutoUpdate : autoUpdateNext;
-            if (isDelayedNotification || (!effectiveAutoUpdate && timeSinceScheduled >= 0)) {
+            if (isSilentWaiting || (!effectiveAutoUpdate && timeSinceScheduled >= 0)) {
                 updateText('timer', '00:00:00');
                 updateInfo(lastTouchText, "タッチ待機中...", nextTouchText);
                 updateDynamicTitle();
@@ -2103,7 +2177,7 @@
                 return;
             }
 
-            // 3. リセット状態
+            // 3. リセット状態（初回未完了かつ予定時刻前）
             if (!lastCompletedTime && timeSinceScheduled < 0) {
                 updateText('timer', '00:00:00');
                 updateInfo('00:00:00', '', nextTouchText);
@@ -2112,10 +2186,23 @@
                 return;
             }
 
+            // 操作待機の起点は「予定時刻」と「実際の通知時刻」の遅い方を使う（前倒し通知・遅延通知の両立）
+            const actionBaseTime = (actualNotifiedAt && actualNotifiedAt > nextNotificationTime)
+                ? actualNotifiedAt
+                : nextNotificationTime;
+            const elapsedSinceActionBase = now - actionBaseTime;
+
+            // 既通知・操作待機中にクールタイム以上スリープした場合は過去完了にせず未来の固定時刻へ再同期する
+            if (elapsedSinceActionBase >= delayLimitMs) {
+                resyncAfterLongDelay(now);
+                updateTimerLogic(true);
+                return;
+            }
+
             // 4. 操作待機中
-            if (timeSinceScheduled >= 0 && timeSinceScheduled < actionWaitMs) {
-                const remainingWait = Math.ceil((actionWaitMs - timeSinceScheduled) / 1000);
-                const progress = (timeSinceScheduled / actionWaitMs) * 100;
+            if (elapsedSinceActionBase >= 0 && elapsedSinceActionBase < actionWaitMs) {
+                const remainingWait = Math.ceil((actionWaitMs - elapsedSinceActionBase) / 1000);
+                const progress = (elapsedSinceActionBase / actionWaitMs) * 100;
 
                 updateText('timer', '00:00:00');
                 updateInfo(lastTouchText, `カフェタッチ中... (${remainingWait}s)`, nextTouchText);
@@ -2125,40 +2212,19 @@
             }
 
             // 5. 自動更新の実行
-            if (timeSinceScheduled >= actionWaitMs) {
+            if (elapsedSinceActionBase >= actionWaitMs) {
                 document.getElementById('autoUpdateBar').style.width = '100%';
-                lastCompletedTime = new Date(nextNotificationTime.getTime() + actionWaitMs);
+                lastCompletedTime = new Date(actionBaseTime.getTime() + actionWaitMs);
 
-                const originalAutoUpdate = autoUpdateNext;
-                if (isDelayedBySleepTime) {
-                    autoUpdateNext = sleepTimeAutoUpdate;
-                }
-
-                if (autoUpdateNext) {
+                if (effectiveAutoUpdate) {
                     recalculateNextNotificationTime(false);
                 }
-
-                autoUpdateNext = originalAutoUpdate;
                 return;
             }
 
             // 6. 通常カウントダウン中
             const diff = nextNotificationTime - now;
-            const cooldownMs = cooldownMinutes * 60 * 1000;
-            const timeSinceLastComplete = lastCompletedTime ? (now - lastCompletedTime) : Infinity;
-
-            let canTouchAnytime = false;
-            if (lastScheduledSource === 'fixed' && diff > cooldownMs && timeSinceLastComplete > cooldownMs) {
-                canTouchAnytime = true;
-            }
-            if (lastCompletedTime) {
-                const nextResetAfterTouch = getNextFixedTime(lastCompletedTime);
-                if (nextResetAfterTouch && nextResetAfterTouch <= now) {
-                    canTouchAnytime = true;
-                }
-            }
-
-            if (canTouchAnytime) {
+            if (isAnytimeTouchAvailable(now)) {
                 updateText('timer', '00:00:00');
                 updateInfo(lastTouchText, "いつでもタッチ可能", nextTouchText);
                 updateDynamicTitle();
@@ -2185,13 +2251,7 @@
 
             const now = new Date();
             const timeSinceScheduled = now - nextNotificationTime;
-            const cooldownMs = cooldownMinutes * 60 * 1000;
-            const timeSinceLastComplete = lastCompletedTime ? (now - lastCompletedTime) : Infinity;
-
-            const nextResetAfterTouch = lastCompletedTime ? getNextFixedTime(lastCompletedTime) : null;
-            const isTouchTiming = (timeSinceScheduled >= 0) ||
-                (lastScheduledSource === 'fixed' && (nextNotificationTime - now) > cooldownMs && timeSinceLastComplete > cooldownMs) ||
-                (nextResetAfterTouch && nextResetAfterTouch <= now);
+            const isTouchTiming = (timeSinceScheduled >= 0) || isAnytimeTouchAvailable(now);
 
             if (isTouchTiming) {
                 if (document.title !== `☕ ${baseTitle}`) document.title = `☕ ${baseTitle}`;
